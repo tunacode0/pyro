@@ -60,5 +60,13 @@ python3 emu/platform_check.py    # devices, demos, SDL smoke test, engine boot
 Platform findings:
 
 - Without a WAD the engine prints its banner, runs Z_Init, V_Init and M_LoadDefaults, then stops with "IWAD file 'doom1.wad' not found!" and exit −1 after 6.0 M cycles. 89% of those cycles go to m_config.c's name lookup (`unit88.compare`, `SearchCollection`).
-- plasma.c takes 21 M cycles per 640×400 frame at -O0, about 8 frames/s at this Mac's 170 MIPS.
+- **Compiler blocker (in cc.py, left unchanged here):** after the allocas, the phi-copy scratch area starts at `scratch = size` with no realignment. Any function with a local whose size isn't a multiple of 4 plus an `||`, `&&` or `?:` phi gets misaligned stores. With the shareware IWAD the engine initializes through ST_Init (79 M cycles), then faults at `G_BuildTiccmd+0x27ac: STORE r1, 4114(r6)`. Reproducer: `int f(int a, int b) { char buf[3]; buf[0] = a; return (a || b) + buf[0]; }`. Using `scratch = align(size, 8)` fixes it. Until then the engine-gameplay checks in `platform_check.py` fail.
+- With that one line changed in a scratch copy of cc.py, the engine works end to end with the shareware IWAD:
+  - It presents the title after 0.3 G cycles, which matches the golden hash in `platform_check.py`.
+  - Scripted keys reach E1M1, walk and fire.
+  - A game saved from the menu lands in `.savegame/` in the data directory.
+  - 45 frames under `--debug` show no null-page or stack violations.
+  - `pyro32-sdl` runs it in real time.
+- In-game frames take about 80 M cycles, roughly 2 frames/s at the emulator's 160–180 MIPS. 85% of in-game cycles are `memcpy` (45%) and `cmap_to_fb` (40%): DoomGeneric's 320×200 → 640×400 palette scaling running on the runtime's byte-wise `memcpy`. The 3D renderer takes under 10%.
+- plasma.c takes 21 M cycles per 640×400 frame at -O0, about 8 frames/s.
 - cc.py rejects `(unsigned)"literal"` passed directly as a call argument (a ptrtoint constant expression), and volatile stores. The demos avoid both.

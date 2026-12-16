@@ -293,8 +293,10 @@ pyro_status pyro_step(pyro_machine *m)
             m->bad_addr = addr;
             return stop(m, PYRO_BUS_ERROR, "BUSERR %08x", addr, 0);
         }
-        unsigned n = op == OP_LOAD ? 4 : op == OP_LH || op == OP_LHU ? 2 : 1;
-        if (addr < m->ram_size && memchr(m->ram_init + addr, 0, n)) {
+        /* ram_init bytes are 0 or 1; accesses are aligned to their size. */
+        const uint8_t *init = addr < m->ram_size ? m->ram_init + addr : NULL;
+        if (init && !(op == OP_LOAD ? init[0] & init[1] & init[2] & init[3]
+                      : op == OP_LH || op == OP_LHU ? init[0] & init[1] : init[0])) {
             if (m->strict_uninit) {
                 m->bad_addr = addr;
                 return stop(m, PYRO_UNINIT, "UNINIT %08x", addr, 0);

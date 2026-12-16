@@ -2,8 +2,12 @@
 real MMIO window, the SDL3 frontend (dummy video driver), then the engine.
 
     python3 emu/platform_check.py
-    PYRO_IWAD=/path/to/doom1.wad python3 emu/platform_check.py   # also run to the first frames
+    PYRO_IWAD=/path/to/doom1.wad python3 emu/platform_check.py   # also play: title, game, save
+
+The IWAD defaults to offline/iwads/doom1.wad when present. PYRO_ENGINE=image.hex
+uses a prebuilt engine instead of building one.
 """
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -172,23 +176,34 @@ def main():
             check('SDL3 frontend: runs plasma with the same frames (dummy video driver)',
                   r.returncode == 0 and hashes(r.stderr) == hashes(a.stderr), r.stderr[-300:])
 
-        from build_engine import build
-        engine = work/'doom.hex'
-        build(engine)
+        engine = Path(os.environ.get('PYRO_ENGINE', work/'doom.hex'))
+        if 'PYRO_ENGINE' not in os.environ:
+            from build_engine import build
+            build(engine)
         r = run([emu, '--data-dir', work/'doom-data', '--max-cycles', '100000000', engine])
         check('engine: boots on the platform and asks for the IWAD', r.returncode == 255 and
               'Doom Generic' in r.stdout and "IWAD file 'doom1.wad' not found!" in r.stdout,
               r.stdout[-300:] + r.stderr[-300:])
-        iwad = os.environ.get('PYRO_IWAD')
-        if iwad:
-            shot = work/'doom1.png'
-            r = run([emu, '--iwad', iwad, '--data-dir', work/'doom-data', '--max-frames', '3',
-                     '--frame-hash', '--dump-frame', f'1:{shot}', engine], timeout=3600)
-            check('engine: reaches its first frames with the IWAD',
-                  r.returncode == 0 and len(hashes(r.stderr)) == 3 and shot.exists(),
-                  r.stdout[-500:] + r.stderr[-500:])
+        iwad = Path(os.environ.get('PYRO_IWAD', ROOT/'offline/iwads/doom1.wad'))
+        if iwad.is_file():
+            # Title, then Enter x4 (menu, new game, episode, skill), then F2, slot, "pyro", Enter.
+            script = [f'{f}:enter' for f in (3, 5, 7, 9)] + ['16:f2', '18:enter']
+            script += [f'{20 + i}:{c}' for i, c in enumerate('pyro')] + ['24:enter']
+            saves = work/'doom-play'
+            r = run([emu, '--iwad', iwad, '--data-dir', saves, '--max-frames', '26', '--frame-hash',
+                     *[a for k in script for a in ('--key', k)], engine], timeout=3600)
+            frames = hashes(r.stderr)
+            check('engine: presents 26 frames with scripted keys', r.returncode == 0 and
+                  len(frames) == 26, r.stdout[-300:] + r.stderr[-900:])
+            if hashlib.sha256(iwad.read_bytes()).hexdigest().startswith('1d7d43be501e67d9'):
+                check('engine: shareware title frame matches its golden hash',
+                      frames[:1] == ['7a1cfa395596e375'], frames[:1])
+            check('engine: gameplay frames differ from the title', len(set(frames[12:])) > 1)
+            save = saves/'.savegame/doomsav0.dsg'
+            check('engine: in-game save written through storage',
+                  save.is_file() and save.read_bytes()[:4] == b'PYRO', sorted(saves.rglob('*')))
         else:
-            print('skip engine frames: set PYRO_IWAD to a WAD file')
+            print('skip engine gameplay: no IWAD (set PYRO_IWAD)')
 
     print(f'{len(failures)} failed' if failures else 'all platform checks passed')
     sys.exit(1 if failures else 0)
