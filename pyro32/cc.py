@@ -207,7 +207,7 @@ def compile_units(p, sources, includes):
         # Select an ILP32 little-endian C layout only. Clang stops at LLVM IR.
         cmd = ['clang','-target','wasm32','-ffreestanding','-O0','-S','-emit-llvm',
                *['-I'+str(i) for i in includes], '-I'+str(HERE/'include'), str(src), '-o', '-']
-        ir = subprocess.check_output(cmd, text=True)
+        ir = subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
         body = None
         for raw in ir.splitlines():
             line = raw.split(';')[0].split(', !')[0].strip()
@@ -231,4 +231,7 @@ if __name__ == '__main__':
     parser.add_argument('-I', action='append', default=[])
     parser.add_argument('-o', type=Path, required=True)
     options = parser.parse_args()
-    compile_c(options.sources, options.I).save(options.o)
+    try:
+        compile_c(options.sources, options.I).save(options.o)
+    except subprocess.CalledProcessError as exc:
+        parser.exit(1, exc.stderr)

@@ -34,6 +34,10 @@ python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed
 
 `pyro32/wide.py` lowers add/sub with carry or borrow, MUL/MULH cross-products, bitwise operations, shifts and comparisons on register pairs. `cc.py` handles i64 memory, casts, select, calls and returns. It links `runtime.c` on demand for signed/unsigned division and remainder. The 64-step loop is slow at -O0. SSA spills reserve eight bytes per value. Headers in `pyro32/include` cover only this subset. The compiler provides a leaf `abs` helper.
 
+## Engine compatibility
+
+Run `python3 pyro32/survey.py` for the upstream Makefile SRC_DOOM list excluding the X11 entry point, using Pyro freestanding flags. Counts include data-only and empty units. These are independent compiler passes with external references allowed, **not linked or executed**. Baseline 2/80. Target declarations bring this to 4/80. Clang accepts all sources, with 74 first failures on globals, one narrow argument and one struct address. Header declarations do not provide libc.
+
 ## Next increments
 
 1. Extend the current scalar/pointer/array C subset with globals, data images, structs, indirect calls, more arguments, switch and runtime support. Add memory wait states and expand RAM before integrating WAD reads.

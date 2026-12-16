@@ -1,2 +1,4 @@
 #pragma once
-// doomtype.h includes this header but m_fixed.c uses no POSIX string calls.
+#include <stddef.h>
+int strcasecmp(const char *, const char *);
+int strncasecmp(const char *, const char *, size_t);

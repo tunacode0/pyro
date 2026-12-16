@@ -1,0 +1,37 @@
+"""Compile each upstream engine unit independently. No link or execution implied."""
+from collections import defaultdict
+from pathlib import Path
+import subprocess
+import re
+from cc import compile_units, HERE
+from isa import Program
+
+DOOM = HERE.parent/'external/doomgeneric/doomgeneric'
+
+
+def sources():
+    make = (DOOM/'Makefile').read_text().replace('\\\n', ' ')
+    objects = re.search(r'^SRC_DOOM\s*=\s*(.*)$', make, re.M)[1].split()
+    return [DOOM/Path(obj).with_suffix('.c') for obj in objects if obj != 'doomgeneric_xlib.o']
+
+
+def survey():
+    units = sources()
+    groups = defaultdict(list)
+    for path in units:
+        try:
+            compile_units(Program(), [path], [])
+            reason = 'compiled'
+        except subprocess.CalledProcessError as exc:
+            reason = next(s.split('error: ', 1)[1] for s in exc.stderr.splitlines() if 'error: ' in s)
+        except (ValueError, KeyError) as exc:
+            reason = str(exc).split('unsupported IR: ')[-1].split(': @')[0]
+            reason = re.sub(r'^%\d+ = ', '', reason)[:70]
+        groups[reason].append(path.stem)
+    print(f"{len(groups['compiled'])}/{len(units)} compiled independently (no link or execution)")
+    for reason, names in sorted(groups.items(), key=lambda x: -len(x[1])):
+        print(len(names), reason, '|', ' '.join(names))
+
+
+if __name__ == '__main__':
+    survey()
