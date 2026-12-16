@@ -359,6 +359,9 @@ def compile_c(sources, includes=()):
         p.emit('DIV', 1, 1, 0)  # same fault as native 32-bit division
     if needed & {'memcpy','memmove','memset','strlen'}:
         compile_units(p, [HERE/'memory.c'], [])
+    if needed & {'toupper','isspace','atoi','strcmp','strncmp','strcasecmp',
+                 'strncasecmp','strchr','strrchr','strncpy','strstr'}:
+        compile_units(p, [HERE/'strings.c'], [])
     if needed & {'fabs','__extendsfdf2'}:
         compile_units(p, [HERE/'fp.c'], [])
     if 'abs' in needed:

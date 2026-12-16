@@ -1,6 +1,13 @@
 # Pyro → native DoomGeneric
 
-**Engine compilation milestone.** Pyro-32 runs unmodified DoomGeneric `FixedMul`, `FixedDiv`, `M_ClearBox` and `M_AddToBox` in Icarus RTL simulation. The ISA remains at 34 opcodes. The full game has not been built. Git tag `pyro16-original` preserves the original implementation. Pyro-16 still defaults to 16 bits and shares its parameterized ALU and register file with Pyro-32.
+**80/80 engine translation units compile independently.** The full link is blocked by 43 symbols. Only test harnesses have run on Pyro-32 RTL. The ISA remains at 34 opcodes. Git tag `pyro16-original` preserves Pyro-16.
+
+## Compiler compatibility
+
+- `pyro32/survey.py` reads SRC_DOOM from the pinned Makefile, excluding only doomgeneric_xlib.c. Counts include empty and data-only units. Pyro uses freestanding flags. Baseline 2 → target headers 4 → globals and layout 20 → ABI and memory helpers 36 → switch, phi and nested addresses 76 → software float lowering 80.
+- The combined link check reports 949,068 bytes of instructions and 407,876 bytes of static data before missing dependencies. Both exceed the 64 KiB test memories. The linker resolves local symbols and pointer relocations. Successful builds emit code and a companion `.data.hex`.
+- RTL harnesses exercise unmodified m_bbox.c, m_fixed.c, m_random.c, d_event.c, d_mode.c and m_argv.c. Tests cover multi-file linkage, structs, indirect and variadic calls, stack arguments, branching, memory and ASCII functions. Only float-to-double conversion and fabs have executed among the software float helpers. Seven other helpers have compile-only coverage.
+- Compiler limits include Clang-specific text IR, naturally aligned memory accesses and a fixed initial SP of 65536. Compilation alone does not validate packed accesses, stack usage or execution of other engine paths.
 
 ## Reproduce from the repository root
 
@@ -14,6 +21,7 @@ git -C external/doomgeneric checkout e257a09527062bfb986b6e5e0780839b6cbd5b71
 ```sh
 sh pyro32/test16.sh
 python3 pyro32/test.py
+python3 pyro32/survey.py
 dg=external/doomgeneric/doomgeneric
 python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed.hex
 ```
@@ -34,15 +42,7 @@ python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed
 
 `pyro32/wide.py` lowers add/sub with carry or borrow, MUL/MULH cross-products, bitwise operations, shifts and comparisons on register pairs. `cc.py` handles i64 memory, casts, select, calls and returns. It links `runtime.c` on demand for signed/unsigned division and remainder. The 64-step loop is slow at -O0. SSA spills reserve eight bytes per value. Headers in `pyro32/include` cover only this subset. The compiler provides a leaf `abs` helper.
 
-## Engine compatibility
-
-Run `python3 pyro32/survey.py` for the upstream Makefile SRC_DOOM list excluding the X11 entry point, using Pyro freestanding flags. Counts include data-only and empty units. These are independent compiler passes with external references allowed, **not linked or executed**. Baseline 2/80 → target declarations 4/80 → globals and layout 20/80 → ABI and memory helpers 36/80 → switch, phi and nested addresses 76/80. Floating-point lowering brings compilation to **80/80**. Combined link blocked by 54 symbols (see survey). Clang accepts all sources. Header declarations do not provide libc.
-
-The linker resolves file-local symbols, global data and pointer relocations. Load both the instruction hex and companion `.data.hex` in the testbench. RTL verified two-file static isolation, initialized structs, external BSS and upstream `m_random.c` including wraparound. RTL also verified indirect and variadic calls, stack arguments, narrow values, memcpy/memmove/memset/strlen and upstream d_event.c queue operations. The flow harness covers switch fallthrough, short circuiting, conditional expressions, nested fields and d_mode.c. Large tables can compile independently even if they exceed test RAM.
-
-Floating-point operations use software helper calls with raw IEEE words. RTL verified float-to-double conversion (including a subnormal) and fabs. Seven arithmetic/conversion helpers are compile-only external references. No engine execution claimed. The combined image exceeds both testbench memories.
-
 ## Next increments
 
-1. Resolve runtime symbols listed by the survey. Add memory wait states and expand RAM before integrating WAD reads.
-2. Implement `DG_Init`, `DG_DrawFrame`, `DG_GetKey`, `DG_GetTicksMs`, `DG_SleepMs` and `DG_SetWindowTitle` over display, input and timer devices. Link the engine without the X11 backend, call `doomgeneric_Create` then `doomgeneric_Tick` repeatedly, and check the first frame and input.
+1. Use the survey's unresolved list to prioritize allocation, formatted and file I/O, and the remaining software float helpers. Declarations alone do not provide libc.
+2. Set the memory map and initial SP for larger images. Check packed loads and stores, then link against the separately developed entry point and six DG platform hooks.

@@ -132,3 +132,4 @@ with TemporaryDirectory() as directory:
     if fp_calls != {'__floatsisf', '__fixsfsi', '__ltdf2', '__truncdfsf2',
                     '__mulsf3', '__subsf3', '__divsf3'}:
         raise AssertionError(fp_calls)
+    simulate(compile_c([tests/'args.c', doom/'m_argv.c'], [doom]), 42)
