@@ -224,11 +224,13 @@ def disasm(w):
 def check(tool, work, name, p, limit=100000, zero=False, expect=None):
     image = work/f'{name}.hex'
     p.save(image)
+    data = image.with_suffix('.data.hex')
+    count = (len(p.data)+3)//4
     emu_trace, rtl_trace = work/f'{name}.emu', work/f'{name}.rtl'
-    emu = subprocess.run([tool['emu'], '--max-cycles', str(limit), '--trace', emu_trace, image],
+    emu = subprocess.run([tool['emu'], '--max-cycles', str(limit), '--trace', emu_trace, '--data', f'{data}@0', image],
                          capture_output=True, text=True)
     subprocess.run(['vvp', '-n', tool['trace_tb'], f'+image={image}', f'+trace={rtl_trace}',
-                    f'+words={len(p.words)}', f'+limit={limit}'] + ['+zero'] * zero,
+                    f'+words={len(p.words)}', f'+limit={limit}', f'+data={count}', f'+init={data}'] + ['+zero'] * zero,
                    capture_output=True, check=True)
     a, b = emu_trace.read_text().splitlines(), rtl_trace.read_text().splitlines()
     for i, (x, y) in enumerate(zip(a + [''], b + [''])):
@@ -245,7 +247,7 @@ def check(tool, work, name, p, limit=100000, zero=False, expect=None):
         (work/name).mkdir()
         p.save(work/name/'image.hex')
         tb = subprocess.run(['vvp', '-n', tool['tb'], f'+words={len(p.words)}',
-                             f'+expect={result:x}'], cwd=work/name, capture_output=True, text=True)
+                             f'+data={count}', f'+expect={result:x}'], cwd=work/name, capture_output=True, text=True)
         line = next((s for s in tb.stdout.splitlines() if s.startswith('result=')), tb.stdout)
         if line != emu.stdout.strip():
             return f'{name}: pyro32/tb.sv says {line!r}, emulator says {emu.stdout.strip()!r}'
@@ -280,6 +282,8 @@ def main():
                 ('c_bytes', compile_c([tests/'bytes.c']), {'expect': -47}),
                 ('c_calls', compile_c([tests/'calls.c']), {'expect': 873}),
                 ('c_box', compile_c([tests/'box.c', doom/'m_bbox.c'], [doom]), {'expect': 42}),
+                ('c_link', compile_c([tests/'link.c', tests/'link_other.c']), {'expect': 42}),
+                ('c_abi', compile_c([tests/'abi.c']), {'expect': 42}),
                 ('alu_matrix', alu_matrix(), {}), ('immediates', immediates(), {}),
                 ('memory', memory(), {}), ('control', control(), {'expect': 2115})]
         jobs += [(k, p, {'limit': 1000}) for k, p in stop_cases().items()]

@@ -46,3 +46,7 @@ python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed
 
 1. Use the survey's unresolved list to prioritize allocation, formatted and file I/O, and the remaining software float helpers. Declarations alone do not provide libc.
 2. Set the memory map and initial SP for larger images. Check packed loads and stores, then link against the separately developed entry point and six DG platform hooks.
+
+## Emulator integration
+
+Merged f532cdf. Run `python3 emu/difftest.py` for the device checks and 445 RTL comparisons including initialized globals and the extended ABI. The original link gap was 29 runtime symbols, seven floating-point helpers and seven platform entries (main plus six DG hooks).

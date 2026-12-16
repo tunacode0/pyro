@@ -18,13 +18,19 @@ module trace_tb;
     always #5 clk = ~clk;
     integer count, limit, cycles, i, fd;
     logic done = 0;
-    string image, trace;
+    string image, trace, init_file;
+    integer data_words;
     initial begin
         if (!$value$plusargs("image=%s", image) || !$value$plusargs("trace=%s", trace) ||
             !$value$plusargs("words=%d", count) || count > 16384)
             $fatal(1, "need +image= +trace= +words=");
         if (!$value$plusargs("limit=%d", limit)) limit = 100000;
         if ($test$plusargs("zero")) for (i=0; i<16384; i=i+1) ram[i] = 0;
+        if ($value$plusargs("init=%s", init_file)) begin
+            if (!$value$plusargs("data=%d", data_words) || data_words > 16384)
+                $fatal(1, "bad data size");
+            $readmemh(init_file, ram, 0, data_words-1);
+        end
         $readmemh(image, rom, 0, count-1);
         fd = $fopen(trace, "w");
         #12 rst = 0;
