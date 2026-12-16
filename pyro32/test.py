@@ -65,6 +65,39 @@ def instructions():
         simulate(p, 0, True)
 
 
+def wide_arithmetic():
+    # Generate expected values independently with Python integers. Locals keep
+    # Clang from folding the expressions before they reach the Pyro backend.
+    src = work/'wide.c'
+    mask = (1 << 64) - 1
+    a, b = 0xfedcba98ffffffff, 0x1234567887654321
+    signed = a - (1 << 64)
+    checks = [
+        ('a+b', a+b), ('b-a', b-a), ('a*b', a*b),
+        ('a&b', a&b), ('a|b', a|b), ('a^b', a^b),
+        ('a/b', a//b), ('a%b', a%b), ('b/a', 0),
+        ('x/y', -(abs(signed)//13)), ('x%y', -(abs(signed)%13)),
+        ('x < y', 1), ('a > b', 1), ('a <= b', 0), ('a == b', 0),
+        ('a > a-1', 1), ('(unsigned int)a', 0xffffffff),
+        ('mix(a, b, 1)', a+b+1), ('min/y', -((1 << 63)//13)),
+        ('a >> count', a >> 33), ('a << count', a << 33),
+    ]
+    for n in (0, 1, 31, 32, 33, 63):
+        checks += [(f'a << {n}', a << n), (f'a >> {n}', a >> n),
+                   (f'x >> {n}', signed >> n)]
+    lines = ['typedef unsigned long long U;',
+             'U mix(U a, U b, int c) { U t[2]; t[1] = a+b+c; return t[1]; }',
+             'int main(void) {', f'U a = {a}ULL, b = {b}ULL;',
+             'long long x = (long long)a, y = 13, min = -9223372036854775807LL-1;',
+             'int count = 33;']
+    for i, (expr, expected) in enumerate(checks, 1):
+        lines.append(f'if ((U)({expr}) != {expected & mask}ULL) return {i};')
+    src.write_text('\n'.join(lines + ['return 0; }']))
+    simulate(compile_c([src]), 0)
+    src.write_text('int main(void) { long long a=1, b=0; return (int)(a/b); }')
+    simulate(compile_c([src]), 0, fault=True)
+
+
 with TemporaryDirectory() as directory:
     work = Path(directory)
     run(['iverilog','-g2012','-s','tb32','-o',work/'sim','rtl/alu.sv',
@@ -78,3 +111,5 @@ with TemporaryDirectory() as directory:
     if not (doom/'m_bbox.c').is_file():
         raise SystemExit('Missing DoomGeneric checkout. See PROJECT_STATE.md for setup.')
     simulate(compile_c([tests/'box.c', doom/'m_bbox.c'], [doom]), 42)
+    simulate(compile_c([tests/'fixed.c', doom/'m_fixed.c'], [doom]), 0)
+    wide_arithmetic()
