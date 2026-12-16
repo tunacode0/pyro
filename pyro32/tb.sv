@@ -1,0 +1,37 @@
+module tb32;
+    logic clk=0, rst=1;
+    wire [31:0] pc, addr, wdata, result;
+    wire [3:0] wstrb;
+    wire reading, halted, fault;
+    logic [31:0] rom [0:16383], ram [0:16383];
+    wire [31:0] instr = rom[pc[15:2]];
+    wire [31:0] rdata = ram[addr[15:2]];
+    pyro32 dut(.*);
+    always #5 clk = ~clk;
+    integer count, i, cycles;
+    logic [31:0] expected;
+    initial begin
+        if (!$value$plusargs("words=%d",count) || count > 16384 ||
+            !$value$plusargs("expect=%h",expected)) $fatal(1,"bad image parameters");
+        $readmemh("image.hex",rom,0,count-1);
+        #12 rst=0;
+        for (cycles=0; cycles<100000; cycles=cycles+1) begin
+            @(posedge clk);
+            if ($isunknown(pc) || (pc >> 2) >= count) $fatal(1,"bad PC %h",pc);
+            if (fault === 1 && $test$plusargs("fault") && wstrb === 0 && !reading)
+                $finish;
+            if (fault !== 0) $fatal(1,"fault at %h: %h",pc,instr);
+            if (halted) begin
+                if ($test$plusargs("fault") || result !== expected)
+                    $fatal(1,"got %h expected %h",result,expected);
+                $display("result=%h cycles=%0d",result,cycles);
+                $finish;
+            end
+            if ((reading || |wstrb) && ($isunknown(addr) || addr >= 65536))
+                $fatal(1,"bad data address %h",addr);
+            for (i=0;i<4;i=i+1)
+                if (wstrb[i]) ram[addr[15:2]][8*i+:8] <= wdata[8*i+:8];
+        end
+        $fatal(1,"timeout");
+    end
+endmodule

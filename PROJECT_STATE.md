@@ -1,21 +1,35 @@
-# Pyro CPU — native DoomGeneric readiness
+# Pyro → native DoomGeneric
 
-**Recommendation — preserve Pyro-16 as a tested reference and build a 32-bit Pyro core.** A 16-bit implementation could use register pairs for [Doom’s 16.16 arithmetic](https://github.com/ozkl/doomgeneric/blob/master/doomgeneric/m_fixed.h), but it would still need wider addresses, new control flow and a C toolchain. With only seven writable registers, multiword operations would add register pressure. The [default framebuffer](https://github.com/ozkl/doomgeneric/blob/master/doomgeneric/doomgeneric.h) alone takes 1,024,000 bytes (640 × 400 × 4). Widening the ALU alone leaves the main memory limit intact.
+**First milestone reached.** A custom Pyro-32 core runs C in Icarus RTL simulation, including unmodified DoomGeneric `M_ClearBox` and `M_AddToBox`. The full game has not been built. Git tag `pyro16-original` preserves the original implementation. Pyro-16 still defaults to 16 bits and shares its parameterized ALU and register file with Pyro-32.
 
-## Current implementation
+## Reproduce from the repository root
 
-- Single-cycle SystemVerilog core with 16-bit instructions and data, eight registers (R0 fixed at zero), an 8-bit PC and separate 256-word instruction and data memories (512 bytes each). Data addresses use only the low eight bits.
-- Python two-pass assembler with labels and binary-text `program.hex` output. All 13 instructions have RTL support — LI, ADD, SUB, MUL (low half), unsigned DIV, AND, OR, XOR, absolute JMP, PC-relative BEQ/BNE and word LOAD/STORE.
+The upstream checkout is local and ignored by Git. On a fresh checkout run
 
-## Verification
+```sh
+git clone https://github.com/ozkl/doomgeneric.git external/doomgeneric
+git -C external/doomgeneric checkout e257a09527062bfb986b6e5e0780839b6cbd5b71
+```
 
-All four Icarus benches compiled and ran. Decoder, register file, datapath and top-level traces matched the examples, including ADD = 25 in the assembled program. Reassembly reproduced `program.hex`. The short image triggers a harmless warning about unused ROM words. Benches print traces without assertions. BNE and LOAD/STORE remain unverified.
+```sh
+sh pyro32/test16.sh
+python3 pyro32/test.py
+python3 pyro32/cc.py pyro32/tests/calls.c -o /tmp/calls.hex
+```
 
-The branch example counted down to zero, then loaded **−29 instead of 99**. The assembler silently masks LI values and branch offsets to six signed bits (−32…31).
+- All four legacy benches ran with expected printed traces. They lack assertions. Pyro-16 still masks signed six-bit immediates (`LI 99` becomes −29).
+- Pyro-32 self-checks cover all 34 opcodes and five fault cases. C results were −370010 (arithmetic), −47 (narrow memory), 873 (loops and recursion) and 42 (all four upstream bounding-box extrema verified).
+- Tested with Python 3.14, Apple Clang 21 and Icarus. `pyro32/cc.py` uses Clang's wasm32 **data layout only** for little-endian ILP32 LLVM IR at -O0. The Python backend resolves labels and emits native Pyro hex directly. No WebAssembly binary or guest CPU runs. The text parser depends on Clang's IR syntax.
 
-## Next steps
+## Design and source findings
 
-1. Add self-checking regressions for branches, memory and arithmetic boundaries. Reject out-of-range operands and correct the loop example.
-2. Choose the ISA before rewriting RTL. If compatibility is open, implement RV32IM on custom Pyro hardware to reuse GCC/LLVM. Keeping a unique ISA requires a compiler backend and ABI. Plan for 32-bit pointers, byte-addressable multi-MiB memory, byte/halfword/word accesses, shifts, signed and unsigned comparisons, full constants, calls and indirect returns.
-3. Boot a compiled C test in RTL with startup code, linker script, stack, heap and runtime helpers. Verify fixed-point math and WAD reads.
-4. Map display, timer and keyboard I/O. Implement the [DoomGeneric platform hooks](https://github.com/ozkl/doomgeneric/blob/master/doomgeneric/doomgeneric.h), then validate a first frame and input with the engine executing on Pyro.
+- Pyro-16's separate 512-byte memories and seven writable registers make wide pointers and multiword arithmetic expensive. Pyro-32 keeps the single-cycle design, R0 zero, three read ports and opcode numbers 0–12. New encoding in `pyro32/isa.py` and `pyro32/pyro32.sv` uses 6-bit opcode, 3-bit registers and signed 20-bit offsets. PC and data addresses count bytes. Branches count words from PC+4. Direct jumps use 26-bit word targets. Images are incompatible with Pyro-16.
+- R1–R3 pass arguments, R1 returns values, R6 is the descending stack pointer, R7 holds the return PC. Frames save R7 and spill temporaries. The testbench provides separate 64 KiB code and data memories, combinational reads and aligned little-endian accesses. Faults stop execution. No board timing verified.
+- Upstream `i_system.c` defaults to a 6 MiB zone. `doomgeneric.c` allocates another 640 × 400 × 4 bytes by default. Budget 16 MiB of RAM initially, then measure stack, heap and static data separately. Stream the WAD via seek/read (`w_file_stdc.c`).
+- `m_fixed.c` uses signed 16.16 values with 64-bit multiply, shift and division. `p_setup.c` decodes packed map fields. `w_file.c` calls through function pointers. `m_config.c` uses float conversion. Plan for software helpers, libc, allocation, strings, formatted I/O and file services. No specific host ISA required.
+
+## Next increments
+
+1. Compile upstream `m_fixed.c` with minimal target headers. Lower wide products via MUL/MULH and add signed wide division helpers. Test signs, overflow saturation and zero divisors.
+2. Extend the current scalar/pointer/array C subset with globals, data images, structs, indirect calls, more arguments, switch and runtime support. Add memory wait states and expand RAM before integrating WAD reads.
+3. Implement `DG_Init`, `DG_DrawFrame`, `DG_GetKey`, `DG_GetTicksMs`, `DG_SleepMs` and `DG_SetWindowTitle` over display, input and timer devices. Link the engine without the X11 backend, call `doomgeneric_Create` then `doomgeneric_Tick` repeatedly, and check the first frame and input.

@@ -1,0 +1,7 @@
+.DS_Store
+/external/doomgeneric/
+/*_sim
+/rtl/pyro_sim
+/test
+__pycache__/
+*.vvp

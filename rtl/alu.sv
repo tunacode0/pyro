@@ -1,9 +1,9 @@
-module alu (
-    input  logic [15:0] a,        
-    input  logic [15:0] b,         
+module alu #(parameter integer WIDTH = 16) (
+    input  logic [WIDTH-1:0] a,
+    input  logic [WIDTH-1:0] b,
     input  logic [2:0]  alu_op,    
     
-    output logic [15:0] result,    
+    output logic [WIDTH-1:0] result,
     output logic        zero_flag  
 );
 
@@ -17,10 +17,10 @@ module alu (
             3'b101: result = a & b;      
             3'b110: result = a | b;     
             3'b111: result = a ^ b;      
-            default: result = 16'h0000;
+            default: result = '0;
         endcase
     end
 
-    assign zero_flag = (result == 16'h0000) ? 1'b1 : 1'b0;
+    assign zero_flag = (result == '0) ? 1'b1 : 1'b0;
 
 endmodule
