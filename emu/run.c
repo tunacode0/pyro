@@ -12,7 +12,8 @@
 
 static const char usage[] =
     "usage: %s [options] image.hex\n"
-    "  Loads image.hex into ROM and image.data.hex into RAM at 0 (16 MiB, platform ABI v1).\n"
+    "  Loads image.hex into ROM and image.data.hex into RAM at 0 (platform ABI v1).\n"
+    "  --ram BYTES          data RAM, K/M suffix (default and minimum 16M, the ABI v1 map)\n"
     "  --iwad FILE          expose FILE read-only to the guest as doom1.wad\n"
     "  --data-dir DIR       writable guest storage (default: none, writes fail with EROFS)\n"
     "  --virtual            deterministic time: cycles / clock + slept ms (pyro32-run default)\n"
@@ -125,6 +126,10 @@ static int parse_count(const char *s, uint64_t *out)
 {
     char *end;
     *out = strtoull(s, &end, 10);
+    if (end != s && (*end == 'K' || *end == 'k'))
+        *out <<= 10, end++;
+    else if (end != s && (*end == 'M' || *end == 'm'))
+        *out <<= 20, end++;
     return end == s || *end ? -1 : 0;
 }
 
@@ -140,7 +145,7 @@ int main(int argc, char **argv)
 {
     prog = frontend_name;
     const char *image = NULL, *iwad = NULL, *data_dir = NULL, *map = NULL, *console_path = NULL;
-    uint64_t max_cycles = 0, max_frames = 0, clock_mhz = 100, scale = 2;
+    uint64_t max_cycles = 0, max_frames = 0, clock_mhz = 100, scale = 2, ram = PYRO_RAM_SIZE;
     int realtime = frontend_realtime_default, hash = 0, debug = 0, profile = 0, strict = 0;
     key_event keys[256];
     frame_dump dumps[64];
@@ -161,6 +166,9 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--clock-mhz") && v) {
             if (parse_count(argv[++i], &clock_mhz) || !clock_mhz || clock_mhz > 100000)
                 return bad_usage("bad --clock-mhz");
+        } else if (!strcmp(o, "--ram") && v) {
+            if (parse_count(argv[++i], &ram) || ram < PYRO_RAM_SIZE || ram > PYRO_MMIO || ram % 4)
+                return bad_usage("--ram must be a multiple of 4 from 16M up to the MMIO window");
         } else if (!strcmp(o, "--max-cycles") && v) {
             if (parse_count(argv[++i], &max_cycles))
                 return bad_usage("bad --max-cycles");
@@ -211,7 +219,7 @@ int main(int argc, char **argv)
     pyro_platform p;
     pyro_debug dbg;
     memset(&dbg, 0, sizeof dbg);
-    if (pyro_init(&m, PYRO_RAM_SIZE)) {
+    if (pyro_init(&m, (uint32_t)ram)) {
         fprintf(stderr, "%s: out of memory\n", prog);
         return 2;
     }

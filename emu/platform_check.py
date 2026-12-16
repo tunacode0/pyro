@@ -98,6 +98,10 @@ def main():
         r = run([emu, demo['hello']])
         check('console: hello', r.returncode == 0 and
               r.stdout == 'Hello from Pyro-32: 40 + 2 = 42\n', r.stdout + r.stderr)
+        big = run([emu, '--ram', '64M', demo['hello']])
+        small = run([emu, '--ram', '8M', demo['hello']])
+        check('RAM: --ram 64M runs, below the 16 MiB map is refused',
+              big.returncode == 0 and big.stdout == r.stdout and small.returncode == 2)
 
         r = run([emu, demo['clock']])
         check('timer: virtual time is deterministic', r.returncode == 0 and r.stdout ==

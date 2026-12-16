@@ -49,6 +49,7 @@ emu/pyro32-sdl --iwad ~/doom1.wad --data-dir build/doom-data build/doom.hex
 python3 emu/platform_check.py    # devices, demos, SDL smoke test, engine boot
 ```
 
+- **RAM:** 16 MiB by default. `--ram` accepts more, up to the MMIO window; the ABI v1 memory map needs at least 16 MiB.
 - **Timer:** virtual by default in `pyro32-run` (cycles / `--clock-mhz` + slept ms), so runs repeat exactly. `pyro32-sdl` uses the host clock. Override with `--virtual` or `--realtime`.
 - **Keyboard:** a 256-event queue. SDL maps Ctrl to fire (0xa3), Space to use (0xa2), Shift to run, Alt to strafe, plus arrows, Esc, Enter, F-keys and printable keys. Headless runs script keys with `--key FRAME:[+|-]NAME`.
 - **Present:** each PRESENT ends a run slice, so the frontends show the exact frame. `--frame-hash` and `--dump-frame N:FILE.png` capture it.
