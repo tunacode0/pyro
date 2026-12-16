@@ -2,6 +2,10 @@
 
 **80/80 upstream engine units compile. The native guest image links with zero unresolved symbols.** Tested through the first IWAD open request. No WAD, game frame or interactive frontend was tested. CPU RTL and the 34-opcode ISA are unchanged. Git tag `pyro16-original` preserves Pyro-16. Claude's emulator commit `f532cdf` is merged.
 
+## Offline development
+
+See [OFFLINE_SETUP.md](OFFLINE_SETUP.md). Preserve the ignored `offline/` folder alongside this checkout. `scripts/offline.sh test` passed with macOS process networking denied in both the original and a clean restore. Cached Apple Clang 21, Python 3.9.6, Icarus 13 and SDL3 3.4.14 worked. Path-normalized offline builds produced identical images (989,172 code bytes, 408,084 static bytes) and symbol maps. The local shareware IWAD is separate from the boot fixture. No CPU or compiler implementation changes.
+
 ## Reproduce
 
 The ignored checkout is `external/doomgeneric` from https://github.com/ozkl/doomgeneric at `e257a09527062bfb986b6e5e0780839b6cbd5b71`. Use Python 3.14, Clang 21 and Icarus from the repository root.
@@ -15,7 +19,7 @@ python3 emu/difftest.py
 python3 pyro32/full_test.py
 ```
 
-The build writes ignored `build/doom.hex` (989,172 code bytes), `doom.data.hex` (408,180 static bytes including BSS) and `doom.map`. The engine list is Makefile SRC_DOOM excluding X11. Clang stops at freestanding -O0 LLVM IR using wasm32 for ILP32 layout. The Pyro backend emits native instructions. Text IR syntax remains compiler-version sensitive.
+The original non-normalized build writes ignored `build/doom.hex` (989,172 code bytes), `doom.data.hex` (408,180 static bytes including BSS) and `doom.map`. The engine list is Makefile SRC_DOOM excluding X11. Clang stops at freestanding -O0 LLVM IR using wasm32 for ILP32 layout. The Pyro backend emits native instructions. Text IR syntax remains compiler-version sensitive.
 
 ## Link closure from 5adfb13
 
