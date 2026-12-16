@@ -30,4 +30,8 @@
 #define PYRO_REMOVE     7
 #define PYRO_RENAME     8
 #define PYRO_MKDIR      9
+
+// Guest-only functions emitted by the linker. Offsets are relative to PYRO_MMIO.
+unsigned pyro_read(unsigned offset);
+void pyro_write(unsigned offset, unsigned value);
 #endif

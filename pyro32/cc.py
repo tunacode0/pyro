@@ -277,7 +277,7 @@ class Function:
                 else:
                     emit('LI', 2)
                 return True
-        elif m := re.fullmatch(r'select i1 (%\d+), (i32|i64) (\S+), \2 (\S+)', s):
+        elif m := re.fullmatch(r'select i1 (%\d+), (i32|i64|ptr) (\S+), \2 (\S+)', s):
             pair = m[2] == 'i64'
             get(m[1], 3)
             get(m[3], pair=pair)
@@ -356,6 +356,23 @@ def compile_c(sources, includes=(), full=False):
     p.jump('CALL', 'main')
     p.emit('HALT', 1)
     compile_units(p, sources, includes)
+    if p.unresolved() & {'printf','fprintf','vfprintf','snprintf','vsnprintf'}:
+        compile_units(p, [HERE/'format.c'], [])
+    if p.unresolved() & {'sscanf','atof'}:
+        compile_units(p, [HERE/'parse.c'], [])
+    if p.unresolved() & {'fflush','fclose','fopen','fseek','ftell','fread','fwrite',
+                         'stdout','stderr','putchar','puts','remove','rename','mkdir','system','errno'}:
+        compile_units(p, [HERE/'io.c'], [])
+    if 'exit' in p.unresolved():
+        p.label('exit')
+        p.emit('HALT', 1)
+    for symbol, op in [('pyro_read','LOAD'), ('pyro_write','STORE')]:
+        if symbol in p.unresolved():
+            p.label(symbol)
+            p.const(3, MAP['MMIO'])
+            p.emit('ADD', 3, 1, 3)
+            p.emit(op, 1 if op == 'LOAD' else 2, 3)
+            p.emit('JR', a=LR)
     if p.unresolved() & {'malloc','free','calloc','realloc','strdup'}:
         if not full:
             raise ValueError('heap requires --full')
