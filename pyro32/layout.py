@@ -78,7 +78,12 @@ class Layout:
             else:
                 off, t = t.fields[int(val)]
                 offset += off
-        return base.removeprefix('ptr '), offset, terms
+        base = base.removeprefix('ptr ')
+        if base.startswith('getelementptr '):
+            base, inner, indices = self.indexed(base[base.index('(')+1:-1])
+            offset += inner
+            terms.extend(indices)
+        return base, offset, terms
 
     def define(self, p, line):
         if ' = external ' in line or line.startswith('@__main_void = hidden alias '):

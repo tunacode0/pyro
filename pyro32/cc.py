@@ -61,7 +61,25 @@ class Function:
                 size = (size + 15) & -16
                 self.objects[m[1]] = size
                 size += layout.lookup(m[2]).size
-        self.frame = (size + 15) & -16
+        # LLVM phi values are parallel copies on incoming control-flow edges.
+        self.edges = {}
+        target = None
+        for line in lines:
+            if line.endswith(':'):
+                target = line[:-1]
+            elif ' = phi ' in line:
+                dest, spec = line.split(' = phi ')
+                kind, values = spec.split(' ', 1)
+                if kind not in ('ptr','i1','i8','i16','i32','i64'):
+                    raise ValueError('unsupported phi: '+kind)
+                for item in split(values):
+                    m = re.fullmatch(r'\[ (.+), %(\d+) \]', item)
+                    if not m:
+                        raise ValueError(item)
+                    self.edges.setdefault((m[2],target), []).append((dest,m[1],kind=='i64'))
+        scratch = size
+        size += max(map(len, self.edges.values()), default=0)*8
+        self.frame = align(size, 16)
         p.label(name)
         self.emit('ADDI', SP, SP, imm=-self.frame)
         self.emit('STORE', LR, SP)
@@ -72,7 +90,12 @@ class Function:
                     self.emit('LOAD', LR, SP, imm=self.frame+offset+4*word)
                 self.emit('STORE', LR if reg is None else reg+word, SP,
                           imm=self.slots[param]+4*word)
+        self.current = str(len(params))  # implicit unnamed entry block
         for line in lines:
+            if ' = phi ' in line:
+                continue
+            if line.endswith(':'):
+                self.current = line[:-1]
             dest, _, expr = line.rpartition(' = ')
             pair = self.lower(dest, expr)
             if dest:
@@ -80,8 +103,25 @@ class Function:
                 if pair:
                     self.emit('STORE', 2, SP, imm=self.slots[dest]+4)
 
+        for (pred, target), copies in self.edges.items():
+            p.label(f'{name}:{pred}>{target}')
+            for i, (_, val, pair) in enumerate(copies):
+                self.get(val, pair=pair)
+                for w in range(1+pair):
+                    self.emit('STORE', 1+w, SP, imm=scratch+i*8+w*4)
+            for i, (dest, _, pair) in enumerate(copies):
+                for w in range(1+pair):
+                    self.emit('LOAD', 1, SP, imm=scratch+i*8+w*4)
+                    self.emit('STORE', 1, SP, imm=self.slots[dest]+w*4)
+            p.jump('JMP', f'{name}:{target}')
+
+    def edge(self, target):
+        if (self.current, target) in self.edges:
+            return f'{self.name}:{self.current}>{target}'
+        return f'{self.name}:{target}'
+
     def get(self, val, reg=1, pair=False):
-        if m := re.fullmatch(r'ptrtoint \(ptr (@[\w.]+) to i32\)', val):
+        if m := re.fullmatch(r'ptrtoint \(ptr (.+) to i32\)', val):
             val = m[1]
         if val in ('true', 'false'):
             val = '1' if val == 'true' else '0'
@@ -203,7 +243,7 @@ class Function:
                 self.p.const(3, stride)
                 emit('MUL', 2, 2, 3)
                 emit('ADD', 1, 1, 2)
-        elif m := re.fullmatch(r'(sext|zext) (i1|i8|i16|i32) (\S+) to (i32|i64)|trunc (i32|i64) (\S+) to (i8|i16|i32)', s):
+        elif m := re.fullmatch(r'(sext|zext) (i1|i8|i16|i32) (\S+) to (i16|i32|i64)|trunc (i16|i32|i64) (\S+) to (i8|i16|i32)', s):
             val = m[3] or m[6]
             get(val, pair=m[5] == 'i64')
             bits = int((m[2] or m[7])[1:])
@@ -248,12 +288,27 @@ class Function:
                 self.normalize(reg, m[2], m[1] in ('ashr','sdiv','srem'))
             emit(BINARY[m[1]], 1, 1, 2)
             self.normalize(1, m[2])
+        elif s.startswith('switch '):
+            header, *cases = s.splitlines()
+            m = re.fullmatch(r'switch (i8|i16|i32) (\S+), label %(\d+) \[', header)
+            if not m or cases.pop() != ']':
+                raise ValueError(header)
+            get(m[2])
+            self.normalize(1, m[1])
+            for case in cases:
+                c = re.fullmatch(m[1]+r' (-?\d+), label %(\d+)', case)
+                if not c:
+                    raise ValueError(case)
+                get(c[1], 2)
+                self.normalize(2, m[1])
+                self.p.jump('BEQ', self.edge(c[2]), 1, 2)
+            self.p.jump('JMP', self.edge(m[3]))
         elif m := re.fullmatch(r'br i1 (%\d+), label %(\d+), label %(\d+)', s):
             get(m[1])
-            self.p.jump('BNE', block(m[2]), 1)
-            self.p.jump('JMP', block(m[3]))
+            self.p.jump('BNE', self.edge(m[2]), 1)
+            self.p.jump('JMP', self.edge(m[3]))
         elif m := re.fullmatch(r'br label %(\d+)', s):
-            self.p.jump('JMP', block(m[1]))
+            self.p.jump('JMP', self.edge(m[1]))
         elif m := re.fullmatch(r'(?:ptrtoint ptr|inttoptr i32) (\S+) to (?:ptr|i32)', s):
             get(m[1])
         elif m := re.fullmatch(r'call (?:signext |zeroext )?(void|i1|i8|i16|i32|i64|ptr) '
@@ -324,7 +379,10 @@ def compile_units(p, sources, includes):
                 Function(p, name, params, body, layout)
                 body = None
             elif body is not None and line:
-                body.append(line)
+                if body and body[-1].startswith('switch ') and not body[-1].endswith(']'):
+                    body[-1] += '\n'+line
+                else:
+                    body.append(line)
 
 
 if __name__ == '__main__':
