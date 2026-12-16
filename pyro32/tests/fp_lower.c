@@ -1,4 +1,4 @@
-// Compile-only coverage of unresolved compiler-runtime operations.
+// Exercise software floating point through the native C ABI.
 int main(void) {
     int i = 37;
     double d = 1.25;

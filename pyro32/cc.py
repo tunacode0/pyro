@@ -353,7 +353,10 @@ def compile_c(sources, includes=()):
     p.emit('HALT', 1)
     compile_units(p, sources, includes)
     needed = {name for op, name, _, _ in p.refs.values() if op == 'CALL'} - p.labels.keys()
-    if any(name.startswith('__pyro_') for name in needed):
+    if needed & {'fabs','__extendsfdf2','__floatsisf','__fixsfsi','__truncdfsf2',
+                 '__ltdf2','__mulsf3','__divsf3','__subsf3'}:
+        compile_units(p, [HERE/'fp.c'], [])
+    if any(name.startswith('__pyro_') for name in p.unresolved()):
         compile_units(p, [HERE/'runtime.c'], [])
         p.label('__pyro_divzero')
         p.emit('DIV', 1, 1, 0)  # same fault as native 32-bit division
@@ -362,8 +365,6 @@ def compile_c(sources, includes=()):
     if needed & {'toupper','isspace','atoi','strcmp','strncmp','strcasecmp',
                  'strncasecmp','strchr','strrchr','strncpy','strstr'}:
         compile_units(p, [HERE/'strings.c'], [])
-    if needed & {'fabs','__extendsfdf2'}:
-        compile_units(p, [HERE/'fp.c'], [])
     if 'abs' in needed:
         p.label('abs')
         p.const(2, 31)

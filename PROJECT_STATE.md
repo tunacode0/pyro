@@ -1,6 +1,6 @@
 # Pyro → native DoomGeneric
 
-**80/80 engine translation units compile independently.** The full link is blocked by 43 symbols. Only test harnesses have run on Pyro-32 RTL. The ISA remains at 34 opcodes. Git tag `pyro16-original` preserves Pyro-16.
+**80/80 engine translation units compile independently.** The full link is blocked by 36 symbols. Only test harnesses have run on Pyro-32 RTL. The ISA remains at 34 opcodes. Git tag `pyro16-original` preserves Pyro-16.
 
 ## Compiler compatibility
 
