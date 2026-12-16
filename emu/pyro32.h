@@ -26,7 +26,13 @@ typedef enum {
     PYRO_FETCH_ERROR, /* PC outside the code image ("bad PC" in tb.sv) */
     PYRO_BUS_ERROR,   /* load/store outside RAM and devices ("bad data address") */
     PYRO_UNINIT,      /* strict_uninit: a load used RAM bytes never written */
+    PYRO_STOPPED,     /* a device asked to end the run after this instruction */
 } pyro_status;
+
+/* A device callback may set m->device_signal to refuse the access, which
+ * becomes PYRO_BUS_ERROR without retiring the instruction, or to retire it
+ * and return PYRO_STOPPED from pyro_step(). The core clears the signal. */
+enum { PYRO_DEVICE_OK, PYRO_DEVICE_REFUSE, PYRO_DEVICE_STOP };
 
 typedef enum {
     PYRO_FAULT_NONE,
@@ -61,7 +67,7 @@ struct pyro_machine {
     uint8_t *ram, *ram_init; /* ram_init[i] != 0 once byte i was written */
     uint32_t ram_size;
     pyro_device dev[PYRO_MAX_DEVICES];
-    int ndev;
+    int ndev, device_signal;
 
     int strict_uninit;      /* stop with PYRO_UNINIT instead of counting */
     uint64_t uninit_reads;  /* loads that used never-written RAM (X in tb.sv) */

@@ -141,6 +141,7 @@ int main(int argc, char **argv)
     case PYRO_UNINIT:
         fprintf(out, "uninitialized load from %08x at pc %08x\n", m.bad_addr, pc);
         break;
+    case PYRO_STOPPED: /* no devices are mapped here */
     case PYRO_RUNNING:
         fprintf(out, "timeout after %llu cycles\n", (unsigned long long)m.cycles);
         if (m.trace)
