@@ -19,3 +19,15 @@ with TemporaryDirectory() as tmp:
              '1000000','image.hex'], cwd=work, check=True)
         run(['vvp','sim','+expect=2a',f'+words={len(image.words)}',
              f'+data={(len(image.data)+3)//4}'], cwd=work, check=True)
+    from build_engine import build
+    from survey import DOOM
+    run(['clang','-O2','-Wall','-Werror','emu/platform_test.c','emu/pyro32.c',
+         '-o',work/'bus'], cwd=root, check=True)
+    compile_c([HERE/'guest.c', HERE/'tests/guest_probe.c'], [DOOM],
+              full=True).save(work/'probe.hex')
+    engine = build(work/'engine.hex')
+    engine.save(work/'image.hex')
+    run(['vvp','sim','+expect=0','+boot',f'+words={len(engine.words)}',
+         f'+data={(len(engine.data)+3)//4}'], cwd=work, check=True)
+    for name in ['probe','engine']:
+        run([work/'bus',name+'.hex',name+'.data.hex',name], cwd=work, check=True)

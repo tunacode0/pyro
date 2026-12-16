@@ -23,10 +23,18 @@ module tb32 #(parameter FULL=0);
         for (cycles=0; cycles<(FULL ? 1000000 : 100000); cycles=cycles+1) begin
             @(posedge clk);
             if ($isunknown(pc) || (pc >> 2) >= count) $fatal(1,"bad PC %h",pc);
+            if (FULL && $test$plusargs("boot") && fault === 0 &&
+                wstrb === 4'hf && addr === 32'hf0000000) begin
+                if ($isunknown(wdata) || dut.regfile.registers[6] < 32'he00000 ||
+                    dut.regfile.registers[6] > 32'hf00000) $fatal(1,"bad boot state");
+                $display("boot console write pc=%h cycles=%0d",pc,cycles);
+                $finish;
+            end
             if (fault === 1 && $test$plusargs("fault") && wstrb === 0 && !reading)
                 $finish;
             if (fault !== 0) $fatal(1,"fault at %h: %h",pc,instr);
             if (halted) begin
+                if ($test$plusargs("boot")) $fatal(1,"halt before MMIO");
                 if ($test$plusargs("fault") || result !== expected)
                     $fatal(1,"got %h expected %h",result,expected);
                 $display("result=%h cycles=%0d",result,cycles);

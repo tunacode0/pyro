@@ -1,56 +1,30 @@
-# Pyro → native DoomGeneric
+# Pyro-32 → DoomGeneric
 
-**80/80 engine translation units compile independently.** The full link is blocked only by the seven guest platform entries. Only test harnesses have run on Pyro-32 RTL. The ISA remains at 34 opcodes. Git tag `pyro16-original` preserves Pyro-16.
+**80/80 upstream engine units compile. The native guest image links with zero unresolved symbols.** Tested through the first IWAD open request. No WAD, game frame or interactive frontend was tested. CPU RTL and the 34-opcode ISA are unchanged. Git tag `pyro16-original` preserves Pyro-16. Claude's emulator commit `f532cdf` is merged.
 
-## Compiler compatibility
+## Reproduce
 
-- `pyro32/survey.py` reads SRC_DOOM from the pinned Makefile, excluding only doomgeneric_xlib.c. Counts include empty and data-only units. Pyro uses freestanding flags. Baseline 2 → target headers 4 → globals and layout 20 → ABI and memory helpers 36 → switch, phi and nested addresses 76 → software float lowering 80.
-- The combined link check reports 988,496 bytes of instructions and 408,132 bytes of static data before missing dependencies. Both exceed the 64 KiB test memories. The linker resolves local symbols and pointer relocations. Successful builds emit code and a companion `.data.hex`.
-- RTL harnesses exercise unmodified m_bbox.c, m_fixed.c, m_random.c, d_event.c, d_mode.c and m_argv.c. Tests cover multi-file linkage, structs, indirect and variadic calls, stack arguments, branching, memory and ASCII functions. Only float-to-double conversion and fabs have executed among the software float helpers. Seven other helpers have compile-only coverage.
-- Compiler limits include Clang-specific text IR, naturally aligned memory accesses and a compact test profile with initial SP 65536. Compilation alone does not validate packed accesses, stack usage or execution of other engine paths.
-
-## Reproduce from the repository root
-
-The upstream checkout is local and ignored by Git. On a fresh checkout run
+The ignored checkout is `external/doomgeneric` from https://github.com/ozkl/doomgeneric at `e257a09527062bfb986b6e5e0780839b6cbd5b71`. Use Python 3.14, Clang 21 and Icarus from the repository root.
 
 ```sh
-git clone https://github.com/ozkl/doomgeneric.git external/doomgeneric
-git -C external/doomgeneric checkout e257a09527062bfb986b6e5e0780839b6cbd5b71
-```
-
-```sh
+python3 pyro32/build_engine.py
+python3 pyro32/survey.py
 sh pyro32/test16.sh
 python3 pyro32/test.py
-python3 pyro32/survey.py
-dg=external/doomgeneric/doomgeneric
-python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed.hex
+python3 emu/difftest.py
+python3 pyro32/full_test.py
 ```
 
-- All four legacy benches ran with expected printed traces. They lack assertions. Pyro-16 still masks signed six-bit immediates (`LI 99` becomes −29).
-- Pyro-32 self-checks cover all 34 opcodes and five fault cases. C results were −370010 (arithmetic), −47 (narrow memory), 873 (loops and recursion) and 42 (all four upstream bounding-box extrema verified).
-- The fixed-point harness passed 15 checks (44,206 cycles), including rounding, saturation and zero divisors. A second harness checks wide operations against Python integers and expects a CPU fault for unguarded wide division by zero. Upstream `abs(INT_MIN)` is undefined in C. Avoid assuming portable results for that input.
-- Tested with Python 3.14, Apple Clang 21 and Icarus. `pyro32/cc.py` uses Clang's wasm32 **data layout only** for little-endian ILP32 LLVM IR at -O0. The Python backend resolves labels and emits native Pyro hex directly. No WebAssembly binary or guest CPU runs. The text parser depends on Clang's IR syntax.
+The build writes ignored `build/doom.hex` (989,172 code bytes), `doom.data.hex` (408,180 static bytes including BSS) and `doom.map`. The engine list is Makefile SRC_DOOM excluding X11. Clang stops at freestanding -O0 LLVM IR using wasm32 for ILP32 layout. The Pyro backend emits native instructions. Text IR syntax remains compiler-version sensitive.
 
-## Design and source findings
+## Link closure from 5adfb13
 
-- Pyro-16's separate 512-byte memories and seven writable registers make wide pointers and multiword arithmetic expensive. Pyro-32 keeps the single-cycle design, R0 zero, three read ports and opcode numbers 0–12. New encoding in `pyro32/isa.py` and `pyro32/pyro32.sv` uses 6-bit opcode, 3-bit registers and signed 20-bit offsets. PC and data addresses count bytes. Branches count words from PC+4. Direct jumps use 26-bit word targets. Images are incompatible with Pyro-16.
-- Fixed arguments use R1–R5 low word first, then the stack. Variadic arguments use the stack with natural alignment. R1 returns scalars and R2:R1 returns i64. R6 is the descending stack pointer, R7 holds the return PC. Frames save R7 and spill temporaries. The testbench provides separate 64 KiB code and data memories, combinational reads and aligned little-endian accesses. Faults stop execution. No board timing verified.
-- Upstream `i_system.c` defaults to a 6 MiB zone. `doomgeneric.c` allocates another 640 × 400 × 4 bytes by default. Budget 16 MiB of RAM initially, then measure stack, heap and static data separately. Stream the WAD via seek/read (`w_file_stdc.c`).
-- `m_fixed.c` uses signed 16.16 values with 64-bit multiply, shift and division. `p_setup.c` decodes packed map fields. `w_file.c` calls through function pointers. `m_config.c` uses float conversion. Plan for software helpers, libc, allocation, strings, formatted I/O and file services. No specific host ISA required.
+- 29 runtime symbols — allocator and strings (malloc, free, calloc, realloc, strdup), conversions (atof, sscanf), formatting (printf, fprintf, vfprintf, snprintf, vsnprintf, putchar, puts), streams (stdout, stderr, fopen, fclose, fflush, fread, fwrite, fseek, ftell), filesystem (mkdir, remove, rename), errno, exit and system. The runtime covers engine formats and decimal config values. There is no shell, so system reports unavailable.
+- Seven integer-implemented float helpers — __divsf3, __fixsfsi, __floatsisf, __ltdf2, __mulsf3, __subsf3 and __truncdfsf2. Verified with 50,000 host vectors and native C tests. Software integer division is unchanged.
+- Seven guest platform entries — main and the six DG hooks in `pyro32/guest.c`. See [the shared ABI](docs/PLATFORM_SPEC.md) for host integration.
 
-## Wide arithmetic
+## Verification and next work
 
-`pyro32/wide.py` lowers add/sub with carry or borrow, MUL/MULH cross-products, bitwise operations, shifts and comparisons on register pairs. `cc.py` handles i64 memory, casts, select, calls and returns. It links `runtime.c` on demand for signed/unsigned division and remainder. The 64-step loop is slow at -O0. SSA spills reserve eight bytes per value. Headers in `pyro32/include` cover only this subset. The compiler provides a leaf `abs` helper.
+Compact mode retains the original 64 KiB fault tests. The four Pyro-16 benches print traces. Pyro-32 tests check the ISA, ABI and C harnesses including unmodified m_bbox, m_fixed, m_random, d_event, d_mode and m_argv. Differential tests compare emulator and RTL cycle traces for 445 programs.
 
-## Next increments
-
-1. Use the survey's unresolved list to prioritize allocation, formatted and file I/O, and the remaining software float helpers. Declarations alone do not provide libc.
-2. Set the memory map and initial SP for larger images. Check packed loads and stores, then link against the separately developed entry point and six DG platform hooks.
-
-## Emulator integration
-
-Merged f532cdf. Run `python3 emu/difftest.py` for the device checks and 445 RTL comparisons including initialized globals and the extended ABI. The original link gap was 29 runtime symbols, seven floating-point helpers and seven platform entries (main plus six DG hooks).
-
-Full profile `--full` uses 4 MiB code, 16 MiB RAM and a 13 MiB coalescing heap. Run `python3 pyro32/full_test.py` for RTL and emulator checks of relocated globals, BSS beyond 64 KiB, stack location, allocation and reuse.
-
-The target runtime implements engine integer formats, fixed decimal output and parsing, synchronous stream I/O, and exit via HALT. It has no host shell. Full tests include truncation, sscanf and decimal conversions.
+Full mode tests verify data relocations, zero initialization above 64 KiB, stack and heap bounds, 6 MiB allocation, reuse, parsing and formatting. RTL boots the engine to console MMIO. The strict emulator reaches the doom1.wad open request with test callbacks. A separate probe exercises all nine storage commands and the DG hooks. Claude's next step is to map real host devices according to the spec. The standalone emulator stops at unmapped MMIO. Check packed accesses and stack usage on longer runs.

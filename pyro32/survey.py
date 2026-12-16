@@ -34,16 +34,15 @@ def survey():
             print(len(names), reason, '|', ' '.join(names))
     if len(groups['compiled']) != len(units):
         raise SystemExit(1)
-    image = compile_c(units, full=True)
+    image = compile_c([*units, HERE/'guest.c'], [DOOM], full=True)
     print(f'Combined code {4*len(image.words)} bytes, data {len(image.data)} bytes')
     missing = image.unresolved()
     if missing:
         print(f'Link blocked by {len(missing)} symbols:', ' '.join(sorted(missing)))
-        if any(':' in name or name.startswith('unit') for name in missing):
-            raise SystemExit('unresolved internal labels')
+        raise SystemExit(1)
     else:
         image.link()
-        print('Linked, execution unverified')
+        print('Linked with guest adapter, 0 unresolved. Run full_test.py for execution checks.')
 
 
 if __name__ == '__main__':
