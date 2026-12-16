@@ -48,12 +48,18 @@ class Program:
         self.addresses[len(self.words)] = reg, name, offset
         self.words.extend([0, 0])
 
-    def link(self):
+    def unresolved(self):
         symbols = dict(self.globals)
         symbols.update((name, 4*i) for name, i in self.labels.items())
         missing = ({name for _,name,_ in self.addresses.values()} |
                    {name for name,_ in self.pointers.values()}) - symbols.keys()
         missing.update(name for _,name,_,_ in self.refs.values() if name not in self.labels)
+        return missing
+
+    def link(self):
+        missing = self.unresolved()
+        symbols = dict(self.globals)
+        symbols.update((name, 4*i) for name, i in self.labels.items())
         if missing:
             raise ValueError('undefined symbols: '+', '.join(sorted(missing)))
         for pos, (name, off) in self.pointers.items():
@@ -70,6 +76,7 @@ class Program:
                 self.words[i] = encode(op) | target
             else:
                 raise ValueError((op, name))
+
     def save(self, path):
         self.link()
         data = self.data + bytes(-len(self.data)%4)

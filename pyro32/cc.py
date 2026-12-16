@@ -5,7 +5,7 @@ import re
 import subprocess
 from isa import Program
 import wide
-from layout import Layout, split, align
+from layout import Layout, split, align, fpbits
 
 HERE = Path(__file__).resolve().parent
 
@@ -19,11 +19,11 @@ def args(text):
     for part in split(text):
         if part == '...':
             break
-        m = re.fullmatch(r'(i1|i8|i16|i32|i64|ptr) (?:(?:noundef|signext|zeroext|align \d+) )*'
-                         r'([%@][\w.]+|-?\d+|null|true|false|getelementptr .+|inttoptr .+)', part)
+        m = re.fullmatch(r'(i1|i8|i16|i32|i64|float|double|ptr) (?:(?:noundef|signext|zeroext|align \d+) )*'
+                         r'([%@][\w.]+|-?\d+(?:\.\d+e[+-]\d+)?|0x[0-9A-F]+|null|true|false|getelementptr .+|inttoptr .+)', part)
         if not m:
             raise ValueError(f'unsupported argument: {part}')
-        parsed.append((m[2], m[1] == 'i64'))
+        parsed.append((m[2], m[1] in ('i64','double')))
     return parsed
 
 
@@ -121,6 +121,8 @@ class Function:
         return f'{self.name}:{target}'
 
     def get(self, val, reg=1, pair=False):
+        if re.fullmatch(r'-?\d+\.\d+(?:e[+-]\d+)?|0x[0-9A-F]+', val):
+            val = str(int.from_bytes(fpbits(val, 8 if pair else 4), 'little'))
         if m := re.fullmatch(r'ptrtoint \(ptr (.+) to i32\)', val):
             val = m[1]
         if val in ('true', 'false'):
@@ -215,8 +217,8 @@ class Function:
             self.p.label(block(s[:-1]))
         elif dest in self.objects:
             emit('ADDI', 1, SP, imm=self.objects[dest])
-        elif m := re.fullmatch(r'store (i8|i16|i32|i64|ptr) (.+?), ptr ((?:getelementptr .+|[%@][\w.]+)), align \d+', s):
-            if m[1] == 'i64':
+        elif m := re.fullmatch(r'store (i8|i16|i32|i64|float|double|ptr) (.+?), ptr ((?:getelementptr .+|[%@][\w.]+)), align \d+', s):
+            if m[1] in ('i64','double'):
                 get(m[2], pair=True)
                 get(m[3], 3)
                 emit('STORE', 1, 3)
@@ -225,9 +227,9 @@ class Function:
             get(m[2])
             get(m[3], 2)
             emit({'i8':'SB','i16':'SH'}.get(m[1],'STORE'), 1, 2)
-        elif m := re.fullmatch(r'load (i8|i16|i32|i64|ptr), ptr (getelementptr .+|[%@][\w.]+), align \d+', s):
+        elif m := re.fullmatch(r'load (i8|i16|i32|i64|float|double|ptr), ptr (getelementptr .+|[%@][\w.]+), align \d+', s):
             get(m[2])
-            if m[1] == 'i64':
+            if m[1] in ('i64','double'):
                 emit('LOAD', 2, 1, imm=4)
                 emit('LOAD', 1, 1)
                 return True
@@ -243,6 +245,23 @@ class Function:
                 self.p.const(3, stride)
                 emit('MUL', 2, 2, 3)
                 emit('ADD', 1, 1, 2)
+        elif m := re.fullmatch(r'(sitofp i32|fptosi float|fpext float|fptrunc double) (\S+) to (\w+)', s):
+            helpers = {('sitofp i32','float'): '__floatsisf',
+                       ('fptosi float','i32'): '__fixsfsi',
+                       ('fpext float','double'): '__extendsfdf2',
+                       ('fptrunc double','float'): '__truncdfsf2'}
+            get(m[2], pair=m[1].endswith('double'))
+            self.p.jump('CALL', helpers[m[1],m[3]])
+            return m[3] == 'double'
+        elif m := re.fullmatch(r'(fmul|fdiv|fsub) float (\S+), (\S+)', s):
+            get(m[2])
+            get(m[3], 2)
+            self.p.jump('CALL', '__'+m[1][1:]+'sf3')
+        elif m := re.fullmatch(r'fcmp olt double (\S+), (\S+)', s):
+            get(m[1], pair=True)
+            get(m[2], 3, True)
+            self.p.jump('CALL', '__ltdf2')
+            emit('SLT', 1, 1, 0)
         elif m := re.fullmatch(r'(sext|zext) (i1|i8|i16|i32) (\S+) to (i16|i32|i64)|trunc (i16|i32|i64) (\S+) to (i8|i16|i32)', s):
             val = m[3] or m[6]
             get(val, pair=m[5] == 'i64')
@@ -311,15 +330,15 @@ class Function:
             self.p.jump('JMP', self.edge(m[1]))
         elif m := re.fullmatch(r'(?:ptrtoint ptr|inttoptr i32) (\S+) to (?:ptr|i32)', s):
             get(m[1])
-        elif m := re.fullmatch(r'call (?:signext |zeroext )?(void|i1|i8|i16|i32|i64|ptr) '
+        elif m := re.fullmatch(r'call (?:signext |zeroext )?(void|i1|i8|i16|i32|i64|float|double|ptr) '
                                r'(?:\(([^)]*)\) )?([@%][\w.]+)\((.*)\)(?: #\d+)?', s):
             params = args(m[4])
             fixed = m[2].count(',') if m[2] and '...' in m[2] else len(params)
             self.call(m[3], params, fixed)
-            return m[1] == 'i64'
-        elif m := re.fullmatch(r'ret (?:void|(?:i1|i8|i16|i32|i64|ptr) (.+))', s):
+            return m[1] in ('i64','double')
+        elif m := re.fullmatch(r'ret (?:void|(?:i1|i8|i16|i32|i64|float|double|ptr) (.+))', s):
             if m[1]:
-                get(m[1], pair=s.startswith('ret i64 '))
+                get(m[1], pair=s.startswith(('ret i64 ', 'ret double ')))
             emit('LOAD', LR, SP)
             emit('ADDI', SP, SP, imm=self.frame)
             emit('JR', a=LR)
@@ -340,6 +359,8 @@ def compile_c(sources, includes=()):
         p.emit('DIV', 1, 1, 0)  # same fault as native 32-bit division
     if needed & {'memcpy','memmove','memset','strlen'}:
         compile_units(p, [HERE/'memory.c'], [])
+    if needed & {'fabs','__extendsfdf2'}:
+        compile_units(p, [HERE/'fp.c'], [])
     if 'abs' in needed:
         p.label('abs')
         p.const(2, 31)
@@ -353,7 +374,7 @@ def compile_c(sources, includes=()):
 def compile_units(p, sources, includes):
     for src in sources:
         # Select an ILP32 little-endian C layout only. Clang stops at LLVM IR.
-        cmd = ['clang','-target','wasm32','-ffreestanding','-O0','-S','-emit-llvm',
+        cmd = ['clang','-target','wasm32','-ffreestanding','-ffp-contract=off','-O0','-S','-emit-llvm',
                *['-I'+str(i) for i in includes], '-I'+str(HERE/'include'), str(src), '-o', '-']
         ir = subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
         # Scope local symbols per translation unit, leaving quoted data intact.
@@ -371,7 +392,7 @@ def compile_units(p, sources, includes):
                 continue
             line = raw.split(';')[0].split(', !')[0].strip()
             if line.startswith('define '):
-                m = re.fullmatch(r'define .*?\b(?:void|i1|i8|i16|i32|i64|ptr) @([\w.]+)\((.*?)\).*?\{', line)
+                m = re.fullmatch(r'define .*?\b(?:void|i1|i8|i16|i32|i64|float|double|ptr) @([\w.]+)\((.*?)\).*?\{', line)
                 if not m:
                     raise ValueError(line)
                 name, params, body = m[1], args(m[2]), []

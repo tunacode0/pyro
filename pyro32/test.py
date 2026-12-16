@@ -127,3 +127,8 @@ with TemporaryDirectory() as directory:
     simulate(compile_c([tests/'abi.c']), 42)
     simulate(compile_c([tests/'event.c', doom/'d_event.c'], [doom]), 42)
     simulate(compile_c([tests/'flow.c', doom/'d_mode.c'], [doom]), 42)
+    simulate(compile_c([tests/'float.c']), 42)
+    fp_calls = compile_c([tests/'fp_lower.c']).unresolved()
+    if fp_calls != {'__floatsisf', '__fixsfsi', '__ltdf2', '__truncdfsf2',
+                    '__mulsf3', '__subsf3', '__divsf3'}:
+        raise AssertionError(fp_calls)

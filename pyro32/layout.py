@@ -1,6 +1,16 @@
 """ILP32 LLVM storage layout, global initializers and indexed addressing."""
 from dataclasses import dataclass
 import re
+import struct
+
+
+def fpbits(value, size):
+    # LLVM hex literals use the double representation even for float.
+    if value.startswith('0x'):
+        number, = struct.unpack('>d', bytes.fromhex(value[2:]))
+    else:
+        number = float(value)
+    return struct.pack('<f' if size == 4 else '<d', number)
 
 
 def align(n, a):
@@ -142,6 +152,8 @@ class Layout:
                 raise ValueError(value)
             p.pointers[pos] = (base[1:], off)
             return
+        elif re.fullmatch(r'-?\d+\.\d+(?:e[+-]\d+)?|0x[0-9A-F]+', value):
+            data = fpbits(value, typ.size)
         elif re.fullmatch(r'-?\d+', value):
             data = (int(value) % (1 << (8*typ.size))).to_bytes(typ.size, 'little')
         else:
