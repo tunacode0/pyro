@@ -1,0 +1,10 @@
+// Basit geri sayım döngüsü: R1'i 0 olana kadar 1'er azalt
+LI R1, 5      // sayaç = 5
+LI R3, 1      // adım = 1
+LI R2, 0      // karşılaştırma değeri = 0
+loop:
+BEQ R1, R2, end
+SUB R1, R1, R3
+JMP loop
+end:
+LI R4, 99     // döngüden çıktığımızın kanıtı
