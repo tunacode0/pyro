@@ -26,7 +26,7 @@ python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed
 ## Design and source findings
 
 - Pyro-16's separate 512-byte memories and seven writable registers make wide pointers and multiword arithmetic expensive. Pyro-32 keeps the single-cycle design, R0 zero, three read ports and opcode numbers 0–12. New encoding in `pyro32/isa.py` and `pyro32/pyro32.sv` uses 6-bit opcode, 3-bit registers and signed 20-bit offsets. PC and data addresses count bytes. Branches count words from PC+4. Direct jumps use 26-bit word targets. Images are incompatible with Pyro-16.
-- R1–R5 pass up to five words, low word first. R1 returns scalars and R2:R1 returns i64. R6 is the descending stack pointer, R7 holds the return PC. Frames save R7 and spill temporaries. The testbench provides separate 64 KiB code and data memories, combinational reads and aligned little-endian accesses. Faults stop execution. No board timing verified.
+- Fixed arguments use R1–R5 low word first, then the stack. Variadic arguments use the stack with natural alignment. R1 returns scalars and R2:R1 returns i64. R6 is the descending stack pointer, R7 holds the return PC. Frames save R7 and spill temporaries. The testbench provides separate 64 KiB code and data memories, combinational reads and aligned little-endian accesses. Faults stop execution. No board timing verified.
 - Upstream `i_system.c` defaults to a 6 MiB zone. `doomgeneric.c` allocates another 640 × 400 × 4 bytes by default. Budget 16 MiB of RAM initially, then measure stack, heap and static data separately. Stream the WAD via seek/read (`w_file_stdc.c`).
 - `m_fixed.c` uses signed 16.16 values with 64-bit multiply, shift and division. `p_setup.c` decodes packed map fields. `w_file.c` calls through function pointers. `m_config.c` uses float conversion. Plan for software helpers, libc, allocation, strings, formatted I/O and file services. No specific host ISA required.
 
@@ -36,11 +36,11 @@ python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed
 
 ## Engine compatibility
 
-Run `python3 pyro32/survey.py` for the upstream Makefile SRC_DOOM list excluding the X11 entry point, using Pyro freestanding flags. Counts include data-only and empty units. These are independent compiler passes with external references allowed, **not linked or executed**. Baseline 2/80 → target declarations 4/80 → globals and layout 20/80. Clang accepts all sources. Header declarations do not provide libc.
+Run `python3 pyro32/survey.py` for the upstream Makefile SRC_DOOM list excluding the X11 entry point, using Pyro freestanding flags. Counts include data-only and empty units. These are independent compiler passes with external references allowed, **not linked or executed**. Baseline 2/80 → target declarations 4/80 → globals and layout 20/80 → ABI and memory helpers 36/80. Clang accepts all sources. Header declarations do not provide libc.
 
-The linker resolves file-local symbols, global data and pointer relocations. Load both the instruction hex and companion `.data.hex` in the testbench. RTL verified two-file static isolation, initialized structs, external BSS and upstream `m_random.c` including wraparound. Large tables can compile independently even if they exceed test RAM.
+The linker resolves file-local symbols, global data and pointer relocations. Load both the instruction hex and companion `.data.hex` in the testbench. RTL verified two-file static isolation, initialized structs, external BSS and upstream `m_random.c` including wraparound. RTL also verified indirect and variadic calls, stack arguments, narrow values, memcpy/memmove/memset/strlen and upstream d_event.c queue operations. Large tables can compile independently even if they exceed test RAM.
 
 ## Next increments
 
-1. Extend the current scalar/pointer/array C subset with indirect calls, more arguments, switch and runtime support. Add memory wait states and expand RAM before integrating WAD reads.
+1. Extend the current scalar/pointer/array C subset with control-flow merges, switch and runtime support. Add memory wait states and expand RAM before integrating WAD reads.
 2. Implement `DG_Init`, `DG_DrawFrame`, `DG_GetKey`, `DG_GetTicksMs`, `DG_SleepMs` and `DG_SetWindowTitle` over display, input and timer devices. Link the engine without the X11 backend, call `doomgeneric_Create` then `doomgeneric_Tick` repeatedly, and check the first frame and input.

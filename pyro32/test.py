@@ -124,3 +124,5 @@ with TemporaryDirectory() as directory:
                 raise
         else:
             raise AssertionError(error)
+    simulate(compile_c([tests/'abi.c']), 42)
+    simulate(compile_c([tests/'event.c', doom/'d_event.c'], [doom]), 42)

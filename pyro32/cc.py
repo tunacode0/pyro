@@ -5,7 +5,7 @@ import re
 import subprocess
 from isa import Program
 import wide
-from layout import Layout, split
+from layout import Layout, split, align
 
 HERE = Path(__file__).resolve().parent
 
@@ -13,20 +13,33 @@ SP, LR = 6, 7
 BINARY = dict(add='ADD', sub='SUB', mul='MUL', udiv='DIV', sdiv='SDIV',
               urem='REM', srem='SREM', shl='SHL', lshr='SHR', ashr='SAR',
               **{'and':'AND', 'or':'OR', 'xor':'XOR'})
-SIZE = {'i8':1, 'i16':2, 'i32':4, 'i64':8, 'ptr':4}
-
 
 def args(text):
-    parts = text.split(', ') if text else []
     parsed = []
-    for part in parts:
-        m = re.fullmatch(r'(i32|i64|ptr) (?:noundef )?([%@][\w.]+|-?\d+|null)', part)
+    for part in split(text):
+        if part == '...':
+            break
+        m = re.fullmatch(r'(i1|i8|i16|i32|i64|ptr) (?:(?:noundef|signext|zeroext|align \d+) )*'
+                         r'([%@][\w.]+|-?\d+|null|true|false|getelementptr .+|inttoptr .+)', part)
         if not m:
             raise ValueError(f'unsupported argument: {part}')
         parsed.append((m[2], m[1] == 'i64'))
-    if sum(1 + pair for _, pair in parsed) > 5:
-        raise ValueError(f'arguments exceed R1..R5: {text}')
     return parsed
+
+
+def locations(params, fixed):
+    """Fixed words use R1..R5 then the stack. Variadic words live on stack."""
+    reg, offset, places = 1, 0, []
+    for i, (val, pair) in enumerate(params):
+        if i < fixed and reg + pair <= 5:
+            places.append((val, pair, reg, None))
+            reg += 1 + pair
+        else:
+            reg = 6
+            offset = align(offset, 8 if pair else 4)
+            places.append((val, pair, None, offset))
+            offset += 8 if pair else 4
+    return places, offset
 
 
 class Function:
@@ -52,12 +65,13 @@ class Function:
         p.label(name)
         self.emit('ADDI', SP, SP, imm=-self.frame)
         self.emit('STORE', LR, SP)
-        reg = 1
-        for param, pair in params:
-            self.emit('STORE', reg, SP, imm=self.slots[param])
-            if pair:
-                self.emit('STORE', reg+1, SP, imm=self.slots[param]+4)
-            reg += 1 + pair
+        incoming, self.va_offset = locations(params, len(params))
+        for param, pair, reg, offset in incoming:
+            for word in range(1 + pair):
+                if reg is None:
+                    self.emit('LOAD', LR, SP, imm=self.frame+offset+4*word)
+                self.emit('STORE', LR if reg is None else reg+word, SP,
+                          imm=self.slots[param]+4*word)
         for line in lines:
             dest, _, expr = line.rpartition(' = ')
             pair = self.lower(dest, expr)
@@ -67,6 +81,12 @@ class Function:
                     self.emit('STORE', 2, SP, imm=self.slots[dest]+4)
 
     def get(self, val, reg=1, pair=False):
+        if m := re.fullmatch(r'ptrtoint \(ptr (@[\w.]+) to i32\)', val):
+            val = m[1]
+        if val in ('true', 'false'):
+            val = '1' if val == 'true' else '0'
+        if m := re.fullmatch(r'inttoptr \(i32 (-?\d+) to ptr\)', val):
+            val = m[1]
         if val.startswith('getelementptr '):
             base, off, terms = self.layout.indexed(val[val.index('(')+1:-1])
             if terms or not base.startswith('@'):
@@ -87,6 +107,12 @@ class Function:
         else:
             self.p.const(reg, 0 if val == 'null' else int(val))
 
+    def normalize(self, reg, typ, signed=False):
+        if typ in ('i1', 'i8', 'i16'):
+            self.p.const(5, 32-int(typ[1:]))
+            self.emit('SHL', reg, reg, 5)
+            self.emit('SAR' if signed else 'SHR', reg, reg, 5)
+
     def compare(self, pred):
         if pred in ('eq', 'ne'):
             self.emit('XOR', 1, 1, 2)
@@ -97,6 +123,49 @@ class Function:
         if pred == 'eq' or pred.endswith(('ge','le')):
             self.p.const(2, 1)
             self.emit('XOR', 1, 1, 2)
+
+    def call(self, target, params, fixed):
+        if target == '@llvm.ptrmask.p0.i32':
+            self.get(params[0][0])
+            self.get(params[1][0], 2)
+            self.emit('AND', 1, 1, 2)
+            return
+        if target == '@llvm.va_end.p0':
+            return
+        if target == '@llvm.va_start.p0':
+            self.get(params[0][0])
+            self.emit('ADDI', 2, SP, imm=self.frame+self.va_offset)
+            self.emit('STORE', 2, 1)
+            return
+        if target.startswith(('@llvm.memcpy.', '@llvm.memmove.', '@llvm.memset.')):
+            if params[-1][0] != 'false':
+                raise ValueError('volatile memory intrinsic')
+            target = '@' + target.split('.')[1]
+            params = params[:-1]
+        if target.startswith('@llvm.'):
+            raise ValueError('unsupported intrinsic: '+target)
+        places, size = locations(params, fixed)
+        size = align(size, 16)
+        # Stage stack arguments first while the current frame is addressable.
+        for val, pair, reg, offset in places:
+            if reg is None:
+                self.get(val, 1, pair)
+                self.emit('STORE', 1, SP, imm=offset-size)
+                if pair:
+                    self.emit('STORE', 2, SP, imm=offset-size+4)
+        for val, pair, reg, offset in places:
+            if reg is not None:
+                self.get(val, reg, pair)
+        if target.startswith('%'):
+            self.get(target, LR)
+        if size:
+            self.emit('ADDI', SP, SP, imm=-size)
+        if target.startswith('%'):
+            self.emit('CALLR', a=LR)
+        else:
+            self.p.jump('CALL', target[1:])
+        if size:
+            self.emit('ADDI', SP, SP, imm=size)
 
     def lower(self, dest, s):
         emit, get = self.emit, self.get
@@ -158,36 +227,42 @@ class Function:
             get(m[4], pair=pair)
             self.p.label(done)
             return pair
-        elif m := re.fullmatch(r'icmp (eq|ne|[su](?:lt|le|gt|ge)) (ptr|i32|i64) (\S+), (.+)', s):
+        elif m := re.fullmatch(r'icmp (eq|ne|[su](?:lt|le|gt|ge)) (ptr|i1|i8|i16|i32|i64) (\S+), (.+)', s):
             pair = m[2] == 'i64'
             get(m[3], 1, pair)
             get(m[4], 2 + pair, pair)
             if pair:
                 wide.compare(self.p, m[1])
             else:
+                for reg in (1, 2):
+                    self.normalize(reg, m[2], m[1].startswith('s'))
                 self.compare(m[1])
-        elif m := re.fullmatch(r'(\w+) (?:(?:nsw|nuw|exact) )*(i32|i64) (\S+), (\S+)', s):
+        elif s.split()[0] in BINARY and (m := re.fullmatch(r'(\w+) (?:(?:nsw|nuw|exact) )*(i1|i8|i16|i32|i64) (\S+), (.+)', s)):
             pair = m[2] == 'i64'
             get(m[3], 1, pair)
             get(m[4], 2 + pair, pair)
             if pair:
                 wide.binary(self.p, BINARY[m[1]])
                 return True
+            for reg in (1, 2):
+                self.normalize(reg, m[2], m[1] in ('ashr','sdiv','srem'))
             emit(BINARY[m[1]], 1, 1, 2)
+            self.normalize(1, m[2])
         elif m := re.fullmatch(r'br i1 (%\d+), label %(\d+), label %(\d+)', s):
             get(m[1])
             self.p.jump('BNE', block(m[2]), 1)
             self.p.jump('JMP', block(m[3]))
         elif m := re.fullmatch(r'br label %(\d+)', s):
             self.p.jump('JMP', block(m[1]))
-        elif m := re.fullmatch(r'call (?:void|i32|i64|ptr) @([\w.]+)\((.*?)\)(?: #\d+)?', s):
-            reg = 1
-            for val, pair in args(m[2]):
-                get(val, reg, pair)
-                reg += 1 + pair
-            self.p.jump('CALL', m[1])
-            return s.startswith('call i64 ')
-        elif m := re.fullmatch(r'ret (?:void|(?:i32|i64|ptr) (\S+))', s):
+        elif m := re.fullmatch(r'(?:ptrtoint ptr|inttoptr i32) (\S+) to (?:ptr|i32)', s):
+            get(m[1])
+        elif m := re.fullmatch(r'call (?:signext |zeroext )?(void|i1|i8|i16|i32|i64|ptr) '
+                               r'(?:\(([^)]*)\) )?([@%][\w.]+)\((.*)\)(?: #\d+)?', s):
+            params = args(m[4])
+            fixed = m[2].count(',') if m[2] and '...' in m[2] else len(params)
+            self.call(m[3], params, fixed)
+            return m[1] == 'i64'
+        elif m := re.fullmatch(r'ret (?:void|(?:i1|i8|i16|i32|i64|ptr) (.+))', s):
             if m[1]:
                 get(m[1], pair=s.startswith('ret i64 '))
             emit('LOAD', LR, SP)
@@ -208,6 +283,8 @@ def compile_c(sources, includes=()):
         compile_units(p, [HERE/'runtime.c'], [])
         p.label('__pyro_divzero')
         p.emit('DIV', 1, 1, 0)  # same fault as native 32-bit division
+    if needed & {'memcpy','memmove','memset','strlen'}:
+        compile_units(p, [HERE/'memory.c'], [])
     if 'abs' in needed:
         p.label('abs')
         p.const(2, 31)
@@ -239,7 +316,7 @@ def compile_units(p, sources, includes):
                 continue
             line = raw.split(';')[0].split(', !')[0].strip()
             if line.startswith('define '):
-                m = re.fullmatch(r'define .*?\b(?:void|i32|i64|ptr) @([\w.]+)\((.*?)\).*?\{', line)
+                m = re.fullmatch(r'define .*?\b(?:void|i1|i8|i16|i32|i64|ptr) @([\w.]+)\((.*?)\).*?\{', line)
                 if not m:
                     raise ValueError(line)
                 name, params, body = m[1], args(m[2]), []
