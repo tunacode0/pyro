@@ -16,9 +16,14 @@ class Program:
         self.words = []
         self.labels = {}
         self.refs = {}
+        self.data = bytearray(256)  # leave null unmapped by the linker
+        self.globals = {}
+        self.pointers = {}
+        self.addresses = {}
+        self.units = 0
 
     def label(self, name):
-        if name in self.labels:
+        if name in self.labels or name in self.globals:
             raise ValueError(f"duplicate label {name}")
         self.labels[name] = len(self.words)
 
@@ -39,7 +44,24 @@ class Program:
         self.refs[len(self.words)] = op, label, d, a
         self.words.append(0)
 
-    def save(self, path):
+    def address(self, reg, name, offset=0):
+        self.addresses[len(self.words)] = reg, name, offset
+        self.words.extend([0, 0])
+
+    def link(self):
+        symbols = dict(self.globals)
+        symbols.update((name, 4*i) for name, i in self.labels.items())
+        missing = ({name for _,name,_ in self.addresses.values()} |
+                   {name for name,_ in self.pointers.values()}) - symbols.keys()
+        missing.update(name for _,name,_,_ in self.refs.values() if name not in self.labels)
+        if missing:
+            raise ValueError('undefined symbols: '+', '.join(sorted(missing)))
+        for pos, (name, off) in self.pointers.items():
+            self.data[pos:pos+4] = ((symbols[name]+off) & 0xffffffff).to_bytes(4,'little')
+        for i, (reg, name, off) in self.addresses.items():
+            n = (symbols[name]+off) & 0xffffffff
+            self.words[i] = encode('LUI', reg, imm=((n >> 12)+0x80000)%0x100000-0x80000)
+            self.words[i+1] = encode('ADDI', reg, reg, imm=n & 4095)
         for i, (op, name, d, a) in self.refs.items():
             target = self.labels[name]
             if op in ("BEQ", "BNE"):
@@ -48,4 +70,9 @@ class Program:
                 self.words[i] = encode(op) | target
             else:
                 raise ValueError((op, name))
+    def save(self, path):
+        self.link()
+        data = self.data + bytes(-len(self.data)%4)
+        path.with_suffix('.data.hex').write_text(''.join(
+            data[i:i+4][::-1].hex()+'\n' for i in range(0,len(data),4)))
         path.write_text("".join(f"{w:08x}\n" for w in self.words))

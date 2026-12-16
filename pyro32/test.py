@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def simulate(p, expected, fault=False):
     image = work/'image.hex'
     p.save(image)
-    args = ['vvp', 'sim', f'+words={len(p.words)}', f'+expect={expected & 0xffffffff:x}']
+    args = ['vvp', 'sim', f'+data={(len(p.data)+3)//4}', f'+words={len(p.words)}', f'+expect={expected & 0xffffffff:x}']
     run(args + (['+fault'] if fault else []), cwd=work, check=True)
 
 
@@ -113,3 +113,14 @@ with TemporaryDirectory() as directory:
     simulate(compile_c([tests/'box.c', doom/'m_bbox.c'], [doom]), 42)
     simulate(compile_c([tests/'fixed.c', doom/'m_fixed.c'], [doom]), 0)
     wide_arithmetic()
+    simulate(compile_c([tests/'link.c', tests/'link_other.c']), 42)
+    simulate(compile_c([tests/'random.c', doom/'m_random.c'], [doom]), 0)
+    for files, error in [(['link.c'], 'undefined symbols'),
+                         (['link_other.c']*2, 'duplicate definition')]:
+        try:
+            compile_c([tests/f for f in files]).link()
+        except ValueError as exc:
+            if error not in str(exc):
+                raise
+        else:
+            raise AssertionError(error)

@@ -5,6 +5,7 @@ import re
 import subprocess
 from isa import Program
 import wide
+from layout import Layout, split
 
 HERE = Path(__file__).resolve().parent
 
@@ -19,7 +20,7 @@ def args(text):
     parts = text.split(', ') if text else []
     parsed = []
     for part in parts:
-        m = re.fullmatch(r'(i32|i64|ptr) (?:noundef )?(%\d+|-?\d+|null)', part)
+        m = re.fullmatch(r'(i32|i64|ptr) (?:noundef )?([%@][\w.]+|-?\d+|null)', part)
         if not m:
             raise ValueError(f'unsupported argument: {part}')
         parsed.append((m[2], m[1] == 'i64'))
@@ -30,7 +31,8 @@ def args(text):
 
 class Function:
     """Keep SSA temporaries in stack slots so calls can clobber R1..R5."""
-    def __init__(self, p, name, params, lines):
+    def __init__(self, p, name, params, lines, layout):
+        self.layout = layout
         self.p, self.name = p, name
         self.emit = p.emit
         self.slots, self.objects = {}, {}
@@ -40,12 +42,12 @@ class Function:
             size += 8  # room for a register pair
         for line in lines:
             if ' = alloca ' in line:
-                m = re.fullmatch(r'(%\d+) = alloca (?:\[(\d+) x (i8|i16|i32|i64|ptr)\]|(i8|i16|i32|i64|ptr)), align (\d+)', line)
-                if not m or int(m[5]) > 16:
+                m = re.fullmatch(r'(%\d+) = alloca (.+), align (\d+)', line)
+                if not m or int(m[3]) > 16:
                     raise ValueError(line)
                 size = (size + 15) & -16
                 self.objects[m[1]] = size
-                size += int(m[2] or 1) * SIZE[m[3] or m[4]]
+                size += layout.lookup(m[2]).size
         self.frame = (size + 15) & -16
         p.label(name)
         self.emit('ADDI', SP, SP, imm=-self.frame)
@@ -65,6 +67,15 @@ class Function:
                     self.emit('STORE', 2, SP, imm=self.slots[dest]+4)
 
     def get(self, val, reg=1, pair=False):
+        if val.startswith('getelementptr '):
+            base, off, terms = self.layout.indexed(val[val.index('(')+1:-1])
+            if terms or not base.startswith('@'):
+                raise ValueError(val)
+            self.p.address(reg, base[1:], off)
+            return
+        if val.startswith('@'):
+            self.p.address(reg, val[1:])
+            return
         if pair:
             if val.startswith('%'):
                 self.emit('LOAD', reg+1, SP, imm=self.slots[val]+4)
@@ -95,7 +106,7 @@ class Function:
             self.p.label(block(s[:-1]))
         elif dest in self.objects:
             emit('ADDI', 1, SP, imm=self.objects[dest])
-        elif m := re.fullmatch(r'store (i8|i16|i32|i64|ptr) (\S+), ptr (%\d+), align \d+', s):
+        elif m := re.fullmatch(r'store (i8|i16|i32|i64|ptr) (.+?), ptr ((?:getelementptr .+|[%@][\w.]+)), align \d+', s):
             if m[1] == 'i64':
                 get(m[2], pair=True)
                 get(m[3], 3)
@@ -105,19 +116,24 @@ class Function:
             get(m[2])
             get(m[3], 2)
             emit({'i8':'SB','i16':'SH'}.get(m[1],'STORE'), 1, 2)
-        elif m := re.fullmatch(r'load (i8|i16|i32|i64|ptr), ptr (%\d+), align \d+', s):
+        elif m := re.fullmatch(r'load (i8|i16|i32|i64|ptr), ptr (getelementptr .+|[%@][\w.]+), align \d+', s):
             get(m[2])
             if m[1] == 'i64':
                 emit('LOAD', 2, 1, imm=4)
                 emit('LOAD', 1, 1)
                 return True
             emit({'i8':'LBU','i16':'LHU'}.get(m[1],'LOAD'), 1, 1)
-        elif m := re.fullmatch(r'getelementptr (?:inbounds )?(?:\[\d+ x (i8|i16|i32|i64|ptr)\], ptr (%\d+), i32 0|(i8|i16|i32|i64|ptr), ptr (%\d+)), i32 (\S+)', s):
-            get(m[2] or m[4])
-            get(m[5], 2)
-            self.p.const(3, SIZE[m[1] or m[3]])
-            emit('MUL', 2, 2, 3)
-            emit('ADD', 1, 1, 2)
+        elif m := re.fullmatch(r'getelementptr (?:(?:inbounds|nuw) )*(.+)', s):
+            base, off, terms = self.layout.indexed(m[1])
+            get(base)
+            if off:
+                self.p.const(2, off)
+                emit('ADD', 1, 1, 2)
+            for index, stride in terms:
+                get(index, 2)
+                self.p.const(3, stride)
+                emit('MUL', 2, 2, 3)
+                emit('ADD', 1, 1, 2)
         elif m := re.fullmatch(r'(sext|zext) (i1|i8|i16|i32) (\S+) to (i32|i64)|trunc (i32|i64) (\S+) to (i8|i16|i32)', s):
             val = m[3] or m[6]
             get(val, pair=m[5] == 'i64')
@@ -142,7 +158,7 @@ class Function:
             get(m[4], pair=pair)
             self.p.label(done)
             return pair
-        elif m := re.fullmatch(r'icmp (eq|ne|[su](?:lt|le|gt|ge)) (i32|i64) (\S+), (\S+)', s):
+        elif m := re.fullmatch(r'icmp (eq|ne|[su](?:lt|le|gt|ge)) (ptr|i32|i64) (\S+), (.+)', s):
             pair = m[2] == 'i64'
             get(m[3], 1, pair)
             get(m[4], 2 + pair, pair)
@@ -164,7 +180,7 @@ class Function:
             self.p.jump('JMP', block(m[3]))
         elif m := re.fullmatch(r'br label %(\d+)', s):
             self.p.jump('JMP', block(m[1]))
-        elif m := re.fullmatch(r'call (?:void|i32|i64|ptr) @(\w+)\((.*?)\)(?: #\d+)?', s):
+        elif m := re.fullmatch(r'call (?:void|i32|i64|ptr) @([\w.]+)\((.*?)\)(?: #\d+)?', s):
             reg = 1
             for val, pair in args(m[2]):
                 get(val, reg, pair)
@@ -208,21 +224,30 @@ def compile_units(p, sources, includes):
         cmd = ['clang','-target','wasm32','-ffreestanding','-O0','-S','-emit-llvm',
                *['-I'+str(i) for i in includes], '-I'+str(HERE/'include'), str(src), '-o', '-']
         ir = subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
+        # Scope local symbols per translation unit, leaving quoted data intact.
+        locals_ = set(re.findall(r'^@([\w.]+) = (?:private|internal) ', ir, re.M))
+        locals_.update(re.findall(r'^define internal .*?@([\w.]+)\(', ir, re.M))
+        def scope(m):
+            return f'@unit{p.units}.{m[1]}' if m[1] in locals_ else m[0]
+        ir = re.sub(r'"[^"\n]*"|@([\w.]+)', scope, ir)
+        p.units += 1
+        layout = Layout(ir)
         body = None
         for raw in ir.splitlines():
+            if raw.startswith('@'):
+                layout.define(p, raw)
+                continue
             line = raw.split(';')[0].split(', !')[0].strip()
             if line.startswith('define '):
-                m = re.fullmatch(r'define .*?\b(?:void|i32|i64|ptr) @(\w+)\((.*?)\).*?\{', line)
+                m = re.fullmatch(r'define .*?\b(?:void|i32|i64|ptr) @([\w.]+)\((.*?)\).*?\{', line)
                 if not m:
                     raise ValueError(line)
                 name, params, body = m[1], args(m[2]), []
             elif line == '}':
-                Function(p, name, params, body)
+                Function(p, name, params, body, layout)
                 body = None
             elif body is not None and line:
                 body.append(line)
-            elif line.startswith('@') and line != '@__main_void = hidden alias i32 (), ptr @main':
-                raise ValueError(f'globals unsupported: {line[:80]}')
 
 
 if __name__ == '__main__':

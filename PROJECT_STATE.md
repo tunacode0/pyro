@@ -36,9 +36,11 @@ python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed
 
 ## Engine compatibility
 
-Run `python3 pyro32/survey.py` for the upstream Makefile SRC_DOOM list excluding the X11 entry point, using Pyro freestanding flags. Counts include data-only and empty units. These are independent compiler passes with external references allowed, **not linked or executed**. Baseline 2/80. Target declarations bring this to 4/80. Clang accepts all sources, with 74 first failures on globals, one narrow argument and one struct address. Header declarations do not provide libc.
+Run `python3 pyro32/survey.py` for the upstream Makefile SRC_DOOM list excluding the X11 entry point, using Pyro freestanding flags. Counts include data-only and empty units. These are independent compiler passes with external references allowed, **not linked or executed**. Baseline 2/80 → target declarations 4/80 → globals and layout 20/80. Clang accepts all sources. Header declarations do not provide libc.
+
+The linker resolves file-local symbols, global data and pointer relocations. Load both the instruction hex and companion `.data.hex` in the testbench. RTL verified two-file static isolation, initialized structs, external BSS and upstream `m_random.c` including wraparound. Large tables can compile independently even if they exceed test RAM.
 
 ## Next increments
 
-1. Extend the current scalar/pointer/array C subset with globals, data images, structs, indirect calls, more arguments, switch and runtime support. Add memory wait states and expand RAM before integrating WAD reads.
+1. Extend the current scalar/pointer/array C subset with indirect calls, more arguments, switch and runtime support. Add memory wait states and expand RAM before integrating WAD reads.
 2. Implement `DG_Init`, `DG_DrawFrame`, `DG_GetKey`, `DG_GetTicksMs`, `DG_SleepMs` and `DG_SetWindowTitle` over display, input and timer devices. Link the engine without the X11 backend, call `doomgeneric_Create` then `doomgeneric_Tick` repeatedly, and check the first frame and input.

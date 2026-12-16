@@ -8,11 +8,14 @@ module tb32;
     wire [31:0] rdata = ram[addr[15:2]];
     pyro32 dut(.*);
     always #5 clk = ~clk;
-    integer count, i, cycles;
+    integer data_words, count, i, cycles;
     logic [31:0] expected;
     initial begin
         if (!$value$plusargs("words=%d",count) || count > 16384 ||
             !$value$plusargs("expect=%h",expected)) $fatal(1,"bad image parameters");
+        if (!$value$plusargs("data=%d",data_words) || data_words > 16384)
+            $fatal(1,"bad data image size");
+        $readmemh("image.data.hex",ram,0,data_words-1);
         $readmemh("image.hex",rom,0,count-1);
         #12 rst=0;
         for (cycles=0; cycles<100000; cycles=cycles+1) begin
