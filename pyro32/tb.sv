@@ -1,19 +1,21 @@
-module tb32;
+module tb32 #(parameter FULL=0);
+    localparam ROM_WORDS = FULL ? 1048576 : 16384;
+    localparam RAM_WORDS = FULL ? 4194304 : 16384;
     logic clk=0, rst=1;
     wire [31:0] pc, addr, wdata, result;
     wire [3:0] wstrb;
     wire reading, halted, fault;
-    logic [31:0] rom [0:16383], ram [0:16383];
-    wire [31:0] instr = rom[pc[15:2]];
-    wire [31:0] rdata = ram[addr[15:2]];
+    logic [31:0] rom [0:ROM_WORDS-1], ram [0:RAM_WORDS-1];
+    wire [31:0] instr = rom[pc[31:2]];
+    wire [31:0] rdata = ram[addr[31:2]];
     pyro32 dut(.*);
     always #5 clk = ~clk;
     integer data_words, count, i, cycles;
     logic [31:0] expected;
     initial begin
-        if (!$value$plusargs("words=%d",count) || count > 16384 ||
+        if (!$value$plusargs("words=%d",count) || count > ROM_WORDS ||
             !$value$plusargs("expect=%h",expected)) $fatal(1,"bad image parameters");
-        if (!$value$plusargs("data=%d",data_words) || data_words > 16384)
+        if (!$value$plusargs("data=%d",data_words) || data_words > RAM_WORDS)
             $fatal(1,"bad data image size");
         $readmemh("image.data.hex",ram,0,data_words-1);
         $readmemh("image.hex",rom,0,count-1);
@@ -30,10 +32,10 @@ module tb32;
                 $display("result=%h cycles=%0d",result,cycles);
                 $finish;
             end
-            if ((reading || |wstrb) && ($isunknown(addr) || addr >= 65536))
+            if ((reading || |wstrb) && ($isunknown(addr) || addr >= RAM_WORDS*4))
                 $fatal(1,"bad data address %h",addr);
             for (i=0;i<4;i=i+1)
-                if (wstrb[i]) ram[addr[15:2]][8*i+:8] <= wdata[8*i+:8];
+                if (wstrb[i]) ram[addr[31:2]][8*i+:8] <= wdata[8*i+:8];
         end
         $fatal(1,"timeout");
     end

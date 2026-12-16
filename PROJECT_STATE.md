@@ -1,13 +1,13 @@
 # Pyro → native DoomGeneric
 
-**80/80 engine translation units compile independently.** The full link is blocked by 36 symbols. Only test harnesses have run on Pyro-32 RTL. The ISA remains at 34 opcodes. Git tag `pyro16-original` preserves Pyro-16.
+**80/80 engine translation units compile independently.** The full link is blocked by 31 symbols. Only test harnesses have run on Pyro-32 RTL. The ISA remains at 34 opcodes. Git tag `pyro16-original` preserves Pyro-16.
 
 ## Compiler compatibility
 
 - `pyro32/survey.py` reads SRC_DOOM from the pinned Makefile, excluding only doomgeneric_xlib.c. Counts include empty and data-only units. Pyro uses freestanding flags. Baseline 2 → target headers 4 → globals and layout 20 → ABI and memory helpers 36 → switch, phi and nested addresses 76 → software float lowering 80.
 - The combined link check reports 949,068 bytes of instructions and 407,876 bytes of static data before missing dependencies. Both exceed the 64 KiB test memories. The linker resolves local symbols and pointer relocations. Successful builds emit code and a companion `.data.hex`.
 - RTL harnesses exercise unmodified m_bbox.c, m_fixed.c, m_random.c, d_event.c, d_mode.c and m_argv.c. Tests cover multi-file linkage, structs, indirect and variadic calls, stack arguments, branching, memory and ASCII functions. Only float-to-double conversion and fabs have executed among the software float helpers. Seven other helpers have compile-only coverage.
-- Compiler limits include Clang-specific text IR, naturally aligned memory accesses and a fixed initial SP of 65536. Compilation alone does not validate packed accesses, stack usage or execution of other engine paths.
+- Compiler limits include Clang-specific text IR, naturally aligned memory accesses and a compact test profile with initial SP 65536. Compilation alone does not validate packed accesses, stack usage or execution of other engine paths.
 
 ## Reproduce from the repository root
 
@@ -50,3 +50,5 @@ python3 pyro32/cc.py -I "$dg" pyro32/tests/fixed.c "$dg/m_fixed.c" -o /tmp/fixed
 ## Emulator integration
 
 Merged f532cdf. Run `python3 emu/difftest.py` for the device checks and 445 RTL comparisons including initialized globals and the extended ABI. The original link gap was 29 runtime symbols, seven floating-point helpers and seven platform entries (main plus six DG hooks).
+
+Full profile `--full` uses 4 MiB code, 16 MiB RAM and a 13 MiB coalescing heap. Run `python3 pyro32/full_test.py` for RTL and emulator checks of relocated globals, BSS beyond 64 KiB, stack location, allocation and reuse.

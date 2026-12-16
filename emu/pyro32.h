@@ -57,7 +57,7 @@ struct pyro_machine {
     uint64_t cycles;        /* retired instructions == RTL clock cycles */
 
     uint32_t *code;         /* code ROM, word indexed by PC/4 */
-    uint32_t code_words;
+    uint32_t code_words, code_capacity;
     uint8_t *ram, *ram_init; /* ram_init[i] != 0 once byte i was written */
     uint32_t ram_size;
     pyro_device dev[PYRO_MAX_DEVICES];

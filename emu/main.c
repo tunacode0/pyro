@@ -1,12 +1,14 @@
 /* pyro32emu: run a native Pyro-32 hex image (as written by pyro32/cc.py or
  * isa.Program.save) in the same machine as pyro32/tb.sv. */
 #include "pyro32.h"
+#include "../pyro32/include/pyro_platform.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 static const char usage[] =
     "usage: pyro32emu [options] image.hex\n"
+    "  --full             16 MiB RAM and matching .data.hex image\n"
     "  --ram BYTES        data RAM size, K/M suffix allowed (default 64K, as tb.sv)\n"
     "  --data FILE@ADDR   preload RAM with hex words at byte address ADDR\n"
     "  --max-cycles N     stop after N cycles; 0 = unlimited (default; tb.sv uses 100000)\n"
@@ -36,12 +38,14 @@ int main(int argc, char **argv)
 {
     unsigned long long ram = 65536, max_cycles = 0, expect = 0;
     const char *image = NULL, *trace = NULL, *data[16];
-    int ndata = 0, strict = 0, have_expect = 0;
+    int full = 0, ndata = 0, strict = 0, have_expect = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *o = argv[i];
         int more = i + 1 < argc;
-        if (!strcmp(o, "--ram") && more) {
+        if (!strcmp(o, "--full")) {
+            full = 1;
+        } else if (!strcmp(o, "--ram") && more) {
             if (parse_u64(argv[++i], &ram) || ram > 0xffffffffull)
                 return bad_usage("bad --ram");
         } else if (!strcmp(o, "--max-cycles") && more) {
@@ -70,6 +74,16 @@ int main(int argc, char **argv)
     if (!image)
         return bad_usage("no image");
 
+    char companion[4096];
+    if (full) {
+        size_t n = strlen(image);
+        if (ndata || n < 4 || strcmp(image+n-4, ".hex") || n+8 >= sizeof companion)
+            return bad_usage("--full requires a .hex path without --data");
+        ram = PYRO_RAM_SIZE;
+        memcpy(companion, image, n-4);
+        strcpy(companion+n-4, ".data.hex@0");
+        data[ndata++] = companion;
+    }
     pyro_machine m;
     if (pyro_init(&m, (uint32_t)ram))
         return bad_usage("RAM size must be a nonzero multiple of 4");
@@ -78,6 +92,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "pyro32emu: cannot load %s\n", image);
         return 2;
     }
+    if (full && m.code_words > PYRO_ROM_SIZE/4)
+        return bad_usage("image exceeds platform ROM");
     for (int i = 0; i < ndata; i++) {
         char path[4096];
         const char *at = strrchr(data[i], '@');
@@ -87,11 +103,13 @@ int main(int argc, char **argv)
             return bad_usage("--data needs FILE@ADDR with ADDR word aligned inside RAM");
         memcpy(path, data[i], at - data[i]);
         path[at - data[i]] = 0;
+        if (full) m.ram_size = PYRO_HEAP_BASE;
         if (pyro_load_hex(&m, path, 1, (uint32_t)base)) {
             fprintf(stderr, "pyro32emu: cannot load %s into RAM\n", path);
             return 2;
         }
     }
+    if (full) m.ram_size = PYRO_RAM_SIZE;
     if (trace) {
         m.trace = strcmp(trace, "-") ? fopen(trace, "w") : stdout;
         if (!m.trace) {

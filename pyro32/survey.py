@@ -34,7 +34,7 @@ def survey():
             print(len(names), reason, '|', ' '.join(names))
     if len(groups['compiled']) != len(units):
         raise SystemExit(1)
-    image = compile_c(units)
+    image = compile_c(units, full=True)
     print(f'Combined code {4*len(image.words)} bytes, data {len(image.data)} bytes')
     missing = image.unresolved()
     if missing:

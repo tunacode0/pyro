@@ -87,11 +87,15 @@ static int store_word(pyro_machine *m, int into_ram, uint32_t base, uint64_t ind
     if (index >= 1u << 30)
         return -1;
     if (index >= m->code_words) {
-        uint32_t *grown = realloc(m->code, (index + 1) * sizeof *grown);
-        if (!grown)
-            return -1;
-        memset(grown + m->code_words, 0, (index + 1 - m->code_words) * sizeof *grown);
-        m->code = grown;
+        if (index >= m->code_capacity) {
+            uint32_t cap = m->code_capacity ? m->code_capacity : 256;
+            while (cap <= index) cap *= 2;
+            uint32_t *grown = realloc(m->code, cap * sizeof *grown);
+            if (!grown) return -1;
+            m->code = grown;
+            m->code_capacity = cap;
+        }
+        memset(m->code + m->code_words, 0, (index + 1 - m->code_words) * sizeof *m->code);
         m->code_words = (uint32_t)index + 1;
     }
     m->code[index] = w;

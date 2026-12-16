@@ -346,13 +346,21 @@ class Function:
             raise ValueError(f'{self.name}: unsupported IR: {s}')
 
 
-def compile_c(sources, includes=()):
+MAP = {name: int(value,16) for name,value in re.findall(
+    r'#define PYRO_(\w+)\s+(0x[0-9a-f]+)u', (HERE/'include/pyro_platform.h').read_text())}
+
+
+def compile_c(sources, includes=(), full=False):
     p = Program()
-    p.const(SP, 65536)
+    p.const(SP, MAP['STACK_TOP'] if full else 65536)
     p.jump('CALL', 'main')
     p.emit('HALT', 1)
     compile_units(p, sources, includes)
-    needed = {name for op, name, _, _ in p.refs.values() if op == 'CALL'} - p.labels.keys()
+    if p.unresolved() & {'malloc','free','calloc','realloc','strdup'}:
+        if not full:
+            raise ValueError('heap requires --full')
+        compile_units(p, [HERE/'heap.c'], [])
+    needed = p.unresolved()
     if needed & {'fabs','__extendsfdf2','__floatsisf','__fixsfsi','__truncdfsf2',
                  '__ltdf2','__mulsf3','__divsf3','__subsf3'}:
         compile_units(p, [HERE/'fp.c'], [])
@@ -372,6 +380,8 @@ def compile_c(sources, includes=()):
         p.emit('XOR', 1, 1, 2)
         p.emit('SUB', 1, 1, 2)
         p.emit('JR', a=LR)
+    if full and (len(p.words)*4 > MAP['ROM_SIZE'] or len(p.data) > MAP['HEAP_BASE']):
+        raise ValueError('full image exceeds ROM or static RAM')
     return p
 
 
@@ -413,10 +423,11 @@ def compile_units(p, sources, includes):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('sources', nargs='+')
+    parser.add_argument('--full', action='store_true')
     parser.add_argument('-I', action='append', default=[])
     parser.add_argument('-o', type=Path, required=True)
     options = parser.parse_args()
     try:
-        compile_c(options.sources, options.I).save(options.o)
+        compile_c(options.sources, options.I, options.full).save(options.o)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, exc.stderr)
