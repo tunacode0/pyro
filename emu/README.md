@@ -37,3 +37,28 @@ Options: `--ram 16M` (default 64K, as in tb.sv), `--data FILE@ADDR` (preload RAM
 ## Full profile
 
 Use `--full image.hex` for 16 MiB RAM and automatic loading of image.data.hex. Compact mode still defaults to 64 KiB. The CLI has no MMIO handlers. See [the platform contract](../docs/PLATFORM_SPEC.md) and run `python3 pyro32/full_test.py` for the engine boot and synthetic device tests.
+
+## Virtual platform
+
+`pyro32-run` (headless) and `pyro32-sdl` (SDL3 window) run a platform image on the devices of the [platform contract](../docs/PLATFORM_SPEC.md), implemented in `platform.c`. Host code only emulates the CPU and peripherals. All guest code, DoomGeneric included, runs as Pyro-32 instructions.
+
+```sh
+make -C emu                      # pyro32emu, pyro32-run, pyro32-sdl (SDL3 from Homebrew)
+python3 pyro32/build_engine.py   # build/doom.hex, doom.data.hex, doom.map
+emu/pyro32-sdl --iwad ~/doom1.wad --data-dir build/doom-data build/doom.hex
+python3 emu/platform_check.py    # devices, demos, SDL smoke test, engine boot
+```
+
+- **Timer:** virtual by default in `pyro32-run` (cycles / `--clock-mhz` + slept ms), so runs repeat exactly. `pyro32-sdl` uses the host clock. Override with `--virtual` or `--realtime`.
+- **Keyboard:** a 256-event queue. SDL maps Ctrl to fire (0xa3), Space to use (0xa2), Shift to run, Alt to strafe, plus arrows, Esc, Enter, F-keys and printable keys. Headless runs script keys with `--key FRAME:[+|-]NAME`.
+- **Present:** each PRESENT ends a run slice, so the frontends show the exact frame. `--frame-hash` and `--dump-frame N:FILE.png` capture it.
+- **Storage:** paths are relative to `--data-dir`. Absolute paths and `..` get EACCES. `doom1.wad` maps read-only to `--iwad`. Without `--data-dir`, writes fail with EROFS. Results use Linux errno numbers on every host. Guest buffers and strings must be initialized RAM above the 256-byte null guard.
+- **MMIO misuse** (byte stores, unmapped offsets, unterminated strings, frames outside RAM) stops the machine with a bus error that names the cause.
+- **Debugging:** crash reports show the symbolized PC, registers and LR from `image.map`. `--debug` adds a shadow call stack and stops at null-page accesses or when SP leaves 0x00e00000–0x00f00000. `--profile` lists the hottest functions. `--console FILE` copies console output.
+- **Demos** in `demos/`, built by `platform_check.py`: hello (console), clock (timer), keys (keyboard), plasma (framebuffer, keys and timer), files (storage and WAD directory), crash (debug report).
+
+Platform findings:
+
+- Without a WAD the engine prints its banner, runs Z_Init, V_Init and M_LoadDefaults, then stops with "IWAD file 'doom1.wad' not found!" and exit −1 after 6.0 M cycles. 89% of those cycles go to m_config.c's name lookup (`unit88.compare`, `SearchCollection`).
+- plasma.c takes 21 M cycles per 640×400 frame at -O0, about 8 frames/s at this Mac's 170 MIPS.
+- cc.py rejects `(unsigned)"literal"` passed directly as a call argument (a ptrtoint constant expression), and volatile stores. The demos avoid both.
