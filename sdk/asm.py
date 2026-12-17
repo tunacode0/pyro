@@ -32,6 +32,18 @@ def fits20(n):
     return IMM20[0] <= n <= IMM20[1]
 
 
+def c_div(a, b):
+    """C division: truncates toward zero."""
+    if b == 0:
+        raise ValueError('division by zero in expression')
+    q = abs(a) // abs(b)
+    return q if (a < 0) == (b < 0) else -q
+
+
+def c_rem(a, b):
+    return a - b * c_div(a, b)
+
+
 def split_operands(text):
     """Split on commas outside quotes and parentheses."""
     parts, depth, quote, start = [], 0, None, 0
@@ -120,7 +132,7 @@ class Unit:
                 return -v if isinstance(node.op, ast.USub) else ~v if isinstance(node.op, ast.Invert) else v
             if isinstance(node, ast.BinOp):
                 ops = {ast.Add: int.__add__, ast.Sub: int.__sub__, ast.Mult: int.__mul__,
-                       ast.FloorDiv: int.__floordiv__, ast.Mod: int.__mod__, ast.LShift: int.__lshift__,
+                       ast.Div: c_div, ast.Mod: c_rem, ast.LShift: int.__lshift__,
                        ast.RShift: int.__rshift__, ast.BitOr: int.__or__, ast.BitAnd: int.__and__,
                        ast.BitXor: int.__xor__}
                 if type(node.op) in ops:

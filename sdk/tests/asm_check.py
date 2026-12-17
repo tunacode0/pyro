@@ -83,6 +83,8 @@ def encodings():
         ('call 00000040', [encode('CALL') | 0x10]),
         ('.equ N, 3 * 4 + 1\nli r1, N << 2', [encode('LI', 1, imm=52)]),
         ("li r1, 'A'", [encode('LI', 1, imm=65)]),
+        ('li r1, -7 / 2  // C division truncates', [encode('LI', 1, imm=-3)]),
+        ('li r1, -7 % 2', [encode('LI', 1, imm=-1)]),
         ('li r1, 0xf0000000u', [encode('LUI', 1, imm=-0x10000), encode('ADDI', 1, 1, imm=0)]),
     ]
     for op in sorted(asm.R3):
@@ -142,6 +144,7 @@ def errors():
         ('li r1, nosuch', 'test.s:1: not a constant expression'),
         ('.data\n.ascii abc', 'test.s:2: expected a string'),
         ('.bogus 1', 'test.s:1: unknown directive .bogus'),
+        ('li r1, 1 / 0', 'test.s:1: division by zero'),
     ]
     bad = []
     for src, want in cases:

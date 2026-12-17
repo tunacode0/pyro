@@ -218,7 +218,9 @@ def command_line(argv):
             return emulator(image, args.sdl, args.data_dir, args.iwad, extra)
         return 0
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
-        parser.error(str(getattr(exc, 'stderr', None) or exc))
+        # a build failure is not a usage error: report it without the usage line
+        print(f'pyro: error: {getattr(exc, "stderr", None) or exc}'.rstrip(), file=sys.stderr)
+        return 2
 
 
 def legacy(argv):
