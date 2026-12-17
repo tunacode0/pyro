@@ -198,9 +198,10 @@ class Function:
             self.get(params[1][0], 2)
             self.emit('AND', 1, 1, 2)
             return
-        if target == '@llvm.va_end.p0':
+        # Older Clang releases omit the pointer overload suffix.
+        if target in ('@llvm.va_end', '@llvm.va_end.p0'):
             return
-        if target == '@llvm.va_start.p0':
+        if target in ('@llvm.va_start', '@llvm.va_start.p0'):
             self.get(params[0][0])
             self.emit('ADDI', 2, SP, imm=self.frame+self.va_offset)
             self.emit('STORE', 2, 1)

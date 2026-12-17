@@ -37,7 +37,7 @@ jobs:
             os: ubuntu-24.04
             configure: -G Ninja -DCMAKE_C_COMPILER=clang
           - name: macOS arm64 (Apple Clang)
-            os: macos-15
+            os: macos-latest
             configure: -G Ninja
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,9 @@ jobs:
             libgl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja
+        run: |
+          test "$(uname -m)" = arm64
+          brew install ninja
 
       - uses: actions/setup-python@v5
         with:
@@ -72,6 +74,7 @@ jobs:
         env:
           PYRO_EMU_BUILD: build
         run: |
+          clang --version
           python sdk/pyro.py doctor
           python sdk/pyro.py run sdk/examples/mixed -- --strict-uninit
           python sdk/tests/audio_check.py
