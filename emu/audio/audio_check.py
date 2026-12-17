@@ -1,6 +1,6 @@
 """Audio checks, device first: register tests, native demos compared sample by
 sample with Python models, SDL3 playback (dummy drivers), v1 compatibility,
-then Doom sound effects when the IWAD is present.
+then native music and Doom sound effects and music when the IWAD is present.
 
     scripts/offline.sh run make -C emu all audio_test
     scripts/offline.sh run python3 emu/audio/audio_check.py
@@ -35,8 +35,8 @@ def run(args, **kw):
     return subprocess.run([str(a) for a in args], capture_output=True, text=True, **kw)
 
 
-def image(sources, out):
-    p = compile_c(sources, full=True)
+def image(sources, out, opt=0):
+    p = compile_c(sources, full=True, opt=opt)
     p.save(out)
     names = [('code', i*4, k) for k, i in p.labels.items() if ':' not in k and not k.startswith('.')]
     out.with_suffix('.map').write_text(''.join(f'{k} {a:08x} {n}\n' for k, a, n in sorted(names)))
@@ -132,6 +132,70 @@ def wadsfx_model():
     return out
 
 
+OPL_TICK = 11025 * 65536 // 140      # 16.16 frames per MUS tick, as opl_tables.h
+
+
+def mus_model(mus, ticks, looping):
+    """Independent MUS reader: events, notes and loops in the first `ticks`
+    140 Hz ticks, and the tick of the score end when not looping."""
+    length, start = struct.unpack_from('<HH', mus, 4)
+    score = mus[start:start + length]
+    pos = wait = events = notes = loops = 0
+    for t in range(ticks):
+        if wait:
+            wait -= 1
+            if wait:
+                continue
+        while not wait:
+            b = score[pos]
+            pos, events, kind, last = pos + 1, events + 1, b >> 4 & 7, b & 0x80
+            if kind == 1:
+                pos, notes = pos + 1 + (score[pos] >> 7), notes + 1
+            elif kind in (0, 2, 3):
+                pos += 1
+            elif kind == 4:
+                pos += 2
+            elif kind >= 6:
+                if not looping:
+                    return events, notes, loops, t
+                pos, loops, last = 0, loops + 1, 0
+            if last:
+                d = 0
+                while True:
+                    x = score[pos]
+                    pos, d = pos + 1, d << 7 | x & 127
+                    if not x & 128:
+                        break
+                wait = d
+    return events, notes, loops, None
+
+
+def builtin_score():
+    """The event bytes of demos/fm.c's built-in score, as a MUS lump."""
+    src = (AUDIO/'demos/fm.c').read_text()
+    body = re.search(r'events\[\] = \{(.*?)\};', src, re.S)[1]
+    events = bytes(eval(x) for x in body.replace('\n', ' ').split(',') if x.strip())
+    return b'MUS\x1a' + struct.pack('<6H', len(events), 16, 3, 0, 0, 0) + events
+
+
+def raw_lump(name):
+    data = IWAD.read_bytes()
+    n, off = struct.unpack_from('<II', data, 4)
+    for i in range(n):
+        pos, size, lname = struct.unpack_from('<II8s', data, off + 16*i)
+        if lname.rstrip(b'\0').decode() == name:
+            return data[pos:pos + size]
+
+
+def pitch(samples, rate=11025):
+    """Fundamental by autocorrelation, refined over ten periods."""
+    def r(lag):
+        return sum(a * b for a, b in zip(samples, samples[lag:]))
+    lag = max(range(20, 120), key=r)
+    lag10 = max(range(10 * lag - 12, 10 * lag + 13), key=r)
+    return rate * 10 / lag10
+
+
 # ---------------------------------------------------------------- checks
 
 def devices():
@@ -184,13 +248,76 @@ def demos():
               got == model + [(0, 0)] * int(m[2]), (r.stdout, len(got), len(model)))
 
 
+def music():
+    """demos/fm.c: built-in score, 100 s of D_E1M1 and D_INTROA from the IWAD."""
+    fm = image([AUDIO/'demos/fm.c', AUDIO/'guest/opl_music.c', AUDIO/'guest/pcm.c'], WORK/'fm.hex', opt=9)
+    r = run([EMU/'pyro32-run', '--iwad', IWAD, '--audio-wav', WORK/'fm.wav', '--audio-hash', fm],
+            timeout=600)
+    check('music: FM demo runs headless', r.returncode == 0, r.stdout + r.stderr[-300:])
+    stats = {m[0]: tuple(map(int, m[1:])) for m in re.findall(
+        r'^score (\S+) frames (\d+) ticks (\d+) events (\d+) loops (\d+) notes (\d+) '
+        r'stolen (\d+) voice_frames (\d+)$', r.stdout, re.M)}
+    under = re.search(r'^underrun (\d+)$', r.stdout, re.M)
+    capture = wav(WORK/'fm.wav')[1]
+
+    # The same C compiled for the host is the reference for the Pyro output.
+    host = WORK/'fm_host'
+    cc = run(['cc', '-O2', '-DHOST_REFERENCE', '-o', host, AUDIO/'demos/fm.c', AUDIO/'guest/opl_music.c'])
+    ref = subprocess.run([str(host), str(IWAD)], capture_output=True)
+    pcm = struct.unpack(f'<{len(ref.stdout) // 2}h', ref.stdout)
+    model = list(zip(pcm[0::2], pcm[1::2]))
+    check(f'music: Pyro synthesis is bit-identical to the host build of the same C ({len(model)} frames)',
+          cc.returncode == 0 and under is not None and model and
+          capture == model + [(0, 0)] * int(under[1]), (cc.stderr[-200:], len(capture), len(model)))
+    check('music: no underruns while streaming (only the final drain)',
+          under is not None and int(under[1]) <= 8, under and under[1])
+    again = run([EMU/'pyro32-run', '--iwad', IWAD, '--audio-hash', fm], timeout=600)
+    check('music: capture is deterministic', summary(again.stderr) == summary(r.stderr) and
+          summary(r.stderr) is not None, (summary(r.stderr), summary(again.stderr)))
+
+    # Timing: ticks follow the frame count at 140 Hz; events, notes and loops
+    # agree with the Python MUS reader.
+    for name, mus, looping in (('builtin', builtin_score(), True), ('D_E1M1', raw_lump('D_E1M1'), True),
+                               ('D_INTROA', raw_lump('D_INTROA'), False)):
+        got = stats.get(name)
+        if got is None:
+            check(f'music: {name} reported', False, r.stdout[-300:])
+            continue
+        frames, ticks, events, loops, notes = got[:5]
+        expect = -(-frames * 65536 // OPL_TICK)
+        model_ev = mus_model(mus, 10**7 if not looping else expect, looping)
+        if not looping:
+            end = model_ev[3]
+            ok = ticks == end + 1 and -(-end * OPL_TICK // 65536) < frames <= -(-end * OPL_TICK // 65536) + 256
+            check(f'music: {name} stops at its end, tick {end} ({end / 140:.2f} s), not looping',
+                  ok and (events, notes) == model_ev[:2], (got, model_ev))
+        else:
+            check(f'music: {name} timing, {ticks} ticks in {frames} frames, {events} events, {notes} notes, '
+                  f'{loops} loops match the MUS model',
+                  ticks == expect and (events, notes, loops) == model_ev[:3], (got, model_ev))
+    span = 2756                          # the solo piano C, MUS note 60, first 35 ticks
+    f0 = pitch([left for left, right in capture[300:span - 200]])
+    check(f'music: solo piano MUS note 60 sounds at {f0:.1f} Hz (C4 261.6 Hz, GENMIDI MULT 1/2)',
+          abs(f0 / 261.63 - 1) < 0.005, f0)
+    # After D_INTROA ends, its notes release (strings take ~4 s at their RR).
+    end = len(model) - 11025
+    rms = lambda part: (sum(l * l for l, r in part) / len(part)) ** 0.5  # noqa: E731
+    before, after = rms(capture[end - 2205:end]), rms(capture[len(model) - 2205:len(model)])
+    check(f'music: notes release after the score ends (RMS {before:.0f} -> {after:.0f} after 1 s)',
+          after < before / 3, (before, after))
+    if 'D_E1M1' in stats:
+        vf = stats['D_E1M1'][6] / stats['D_E1M1'][0]
+        print(f'note music cost: {vf:.2f} voices on average in D_E1M1')
+
+
 def doom():
     sys.path.insert(0, str(AUDIO))
     from build_engine import build as build_silent
     from build_doom import build as build_audio
-    silent, audio = WORK/'doom.hex', WORK/'doom-audio.hex'
+    silent, audio, full = WORK/'doom.hex', WORK/'doom-sfx.hex', WORK/'doom-audio.hex'
     build_silent(silent)
-    build_audio(audio)
+    build_audio(audio, music=False)     # effects alone: comparable sample by sample
+    build_audio(full)
     keys = ['3:enter', '5:enter', '7:enter', '9:enter', '25:+up', '40:-up', '41:+fire', '44:-fire',
             '72:+right', '90:-right', '95:escape', '97:down', '98:enter']
 
@@ -203,18 +330,18 @@ def doom():
                                     '--debug'])
     c = play(audio, 'sound2', extra=['--audio-hash'])
     frames = lambda r: re.findall(r'^frame \d+ ([0-9a-f]+)$', r.stderr, re.M)  # noqa: E731
-    check('doom: video frames identical with and without sound (120 frames)',
+    check('doom (-nomusic): video frames identical with and without sound (120 frames)',
           a.returncode == b.returncode == 0 and frames(a) == frames(b) and len(frames(a)) == 120,
           b.stderr[-400:])
     s = summary(b.stderr)
-    check(f'doom: no underruns through startup, menus, wipe and play ({s and s[0]} frames)',
+    check(f'doom (-nomusic): no underruns through startup, menus, wipe and play ({s and s[0]} frames)',
           s is not None and s[2] == 0 and 'never-written' not in b.stderr, b.stderr[-300:])
-    check('doom: audio output is deterministic', s is not None and summary(c.stderr) == s,
+    check('doom (-nomusic): audio output is deterministic', s is not None and summary(c.stderr) == s,
           (s, summary(c.stderr)))
     trace = {int(f): tuple(map(int, v)) for f, *v in
              [m.groups() for m in re.finditer(r'^audio (\d+) (\d+) (\d+) (\d+) (\d+)$', b.stderr, re.M)]}
     queued = sorted({w - r_ for r_, w, u, t in trace.values()})
-    check(f'doom: the adapter refill leaves exactly 1536 frames (139 ms) queued at every present',
+    check(f'doom (-nomusic): the adapter refill leaves exactly 1536 frames (139 ms) queued at every present',
           queued == [1536] and len(trace) == 120, queued[:5])
 
     # The fire key goes in after frame 41: find the gunshot and compare with DSPISTOL.
@@ -236,9 +363,38 @@ def doom():
         check(f'doom: gunshot heard {delay_ms:.0f} ms after the key frame (queue 139 ms + one 100 ms frame)',
               0 < delay_ms <= 139 + 100 + 1, delay_ms)
 
+    # Effects and music together.
+    m1 = play(full, 'music', extra=['--audio-wav', WORK/'doom-music.wav', '--audio-hash', '--audio-trace',
+                                    '--watch', 'mus_stats'])
+    m2 = play(full, 'music2', extra=['--audio-hash'])
+    s = summary(m1.stderr)
+    check('doom with music: video frames identical to the silent build (120 frames)',
+          m1.returncode == 0 and frames(a) == frames(m1), m1.stderr[-400:])
+    check(f'doom with music: no underruns ({s and s[0]} frames), deterministic',
+          s is not None and s[2] == 0 and summary(m2.stderr) == s, (s, summary(m2.stderr)))
+    trace = {int(f): tuple(map(int, v)) for f, *v in
+             [m.groups() for m in re.finditer(r'^audio (\d+) (\d+) (\d+) (\d+) (\d+)$', m1.stderr, re.M)]}
+    queued = sorted({w - r_ for r_, w, u, t in trace.values()})
+    check('doom with music: still exactly 1536 frames queued at every present', queued == [1536], queued[:5])
+    ticks = {int(f): int(v) for f, v in re.findall(r'^watch (\d+) mus_stats (\d+)$', m1.stderr, re.M)}
+    # E1M1 plays from the new game (frame 9) on; its ticks follow the frames written.
+    if 30 in ticks and 120 in ticks:
+        dt, dw = ticks[120] - ticks[30], trace[120][1] - trace[30][1]
+        check(f'doom with music: {dt} music ticks for {dw} frames written (140 Hz at 11025 Hz)',
+              abs(dt - dw * 65536 / OPL_TICK) <= 1, (dt, dw))
+    else:
+        check('doom with music: mus_stats watched', False, m1.stderr[-300:])
+    # Frames 1-3 are the title screen: only the title music sounds there.
+    cap, sfx_only = wav(WORK/'doom-music.wav')[1], wav(WORK/'doom.wav')[1]
+    t1, t3 = trace[1][3], trace[3][3]
+    loud = sum(1 for f in cap[t1:t3] if f != (0, 0))
+    check(f'doom with music: title music plays ({loud} of {t3 - t1} frames non-zero in frames 1-3, '
+          f'silent with -nomusic)', loud > (t3 - t1) // 4 and cap[t3 - 1] != (0, 0) and
+          all(f == (0, 0) for f in sfx_only[t1:t3]), loud)
+
     rt = run([EMU/'pyro32-sdl', '--realtime', '--iwad', IWAD, '--data-dir', WORK/'realtime',
               '--max-frames', 150, '--audio-hash', '--audio-trace',
-              *[a for k in keys for a in ('--key', k)], audio], env=DUMMY, timeout=300)
+              *[a for k in keys for a in ('--key', k)], full], env=DUMMY, timeout=300)
     s = summary(rt.stderr)
     m = re.search(r'after \d+ cycles, \d+ frames, ([\d.]+) s', rt.stderr)
     t = {int(f): (int(u), int(tm)) for f, u, tm in
@@ -246,7 +402,7 @@ def doom():
     # Startup (IWAD loading in real time) may outlast the primed queue; play may not.
     late = t[150][0] - t[20][0] if 20 in t and 150 in t else None
     span = t[150][1] - t[20][1] if late is not None else 0
-    check(f'doom: real-time SDL3 play with sound, {late} underrun frames in {span} after frame 20 '
+    check(f'doom: real-time SDL3 play with sound and music, {late} underrun frames in {span} after frame 20 '
           f'({s and s[2]} during startup and play)',
           rt.returncode == 0 and s is not None and m is not None and late is not None and
           late <= 0.01 * span and abs(s[0] / s[1] - float(m[1])) < 0.5 + 0.05 * float(m[1]),
@@ -261,6 +417,7 @@ def main():
     devices()
     demos()
     if IWAD.is_file():
+        music()
         doom()
         print(f'note IWAD sha256 {hashlib.sha256(IWAD.read_bytes()).hexdigest()[:16]}')
     else:
