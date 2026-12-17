@@ -6,7 +6,7 @@
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Wpedantic
 CORE = pyro32.c pyro32.h host.h host_posix.c
 HOST = host_posix.c
-PLATFORM = run.c platform.c debug.c $(CORE) platform.h debug.h frontend.h ../pyro32/include/pyro_platform.h
+PLATFORM = run.c platform.c audio.c debug.c $(CORE) platform.h audio.h audio/pyro_audio.h debug.h frontend.h ../pyro32/include/pyro_platform.h
 SDL_CACHE = $(CURDIR)/../offline/tools/sdl3
 ifneq ($(wildcard ../offline/tools/sdl3/lib/libSDL3.0.dylib),)
 SDL_CFLAGS = -I"$(SDL_CACHE)/include"
@@ -22,26 +22,29 @@ pyro32emu: main.c $(CORE)
 	$(CC) $(CFLAGS) -o $@ main.c pyro32.c
 
 pyro32-run: frontend_headless.c $(PLATFORM)
-	$(CC) $(CFLAGS) -o $@ run.c platform.c debug.c pyro32.c frontend_headless.c $(HOST)
+	$(CC) $(CFLAGS) -o $@ run.c platform.c audio.c debug.c pyro32.c frontend_headless.c $(HOST)
 
 pyro32-sdl: frontend_sdl.c $(PLATFORM)
-	$(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ run.c platform.c debug.c pyro32.c frontend_sdl.c $(HOST) $(SDL_LIBS)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ run.c platform.c audio.c debug.c pyro32.c frontend_sdl.c $(SDL_LIBS) $(HOST)
 ifneq ($(wildcard ../offline/tools/sdl3/lib/libSDL3.0.dylib),)
 	install_name_tool -change "$$(otool -D "$(SDL_CACHE)/lib/libSDL3.0.dylib" | tail -1)" "$(SDL_CACHE)/lib/libSDL3.0.dylib" $@
 	codesign --force --sign - $@
 endif
 
+audio_test: audio_test.c audio.c audio.h audio/pyro_audio.h platform.c platform.h $(CORE)
+	$(CC) $(CFLAGS) -o $@ audio_test.c audio.c platform.c pyro32.c $(HOST)
+
 platform_devices_test: platform_devices_test.c platform.c platform.h ../pyro32/include/pyro_platform.h $(CORE)
 	$(CC) $(CFLAGS) -o $@ platform_devices_test.c platform.c pyro32.c $(HOST)
 
-test:
-	cd .. && python3 emu/platform_check.py && python3 emu/difftest.py
+test: all audio_test
+	cd .. && python3 emu/platform_check.py && python3 emu/audio/audio_check.py && python3 emu/difftest.py
 
 # Needs the IWAD; see validation/README.md. VALIDATE=all for the full ~10 minute run.
 validate: all platform_devices_test
 	cd .. && python3 emu/validation/validate.py $(or $(VALIDATE),quick)
 
 clean:
-	rm -f pyro32emu pyro32-run pyro32-sdl platform_devices_test
+	rm -f pyro32emu pyro32-run pyro32-sdl platform_devices_test audio_test
 
 .PHONY: all test validate clean

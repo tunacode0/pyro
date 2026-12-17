@@ -1,4 +1,4 @@
-/* SDL3 window, keyboard and game controllers. Presents the guest framebuffer
+/* SDL3 window, keyboard and game controllers and audio. Presents the guest framebuffer
  * (bytes B,G,R,X) as a BGRX32 texture and turns key, button and stick events
  * into Doom key codes for the KEY register. */
 #include "frontend.h"
@@ -35,6 +35,12 @@ struct frontend {
     uint8_t keyboard[256];      /* Doom keys held on the keyboard, released on focus loss */
     uint8_t sent[256];          /* key state last given to the guest */
     pad_state pads[MAX_PADS];
+    SDL_AudioStream *audio;     /* opened on the first audio frames */
+    int audio_failed;
+    uint32_t audio_rate;
+    uint64_t audio_frames, audio_dropped;  /* frames queued to SDL; dropped for latency */
+    uint64_t queued_sum, queued_n;         /* SDL-side backlog, sampled per put */
+    float gain;
 };
 
 const char frontend_name[] = "pyro32-sdl";
@@ -263,6 +269,7 @@ frontend *frontend_open(pyro_platform *p, const frontend_options *o)
 {
     static frontend f;
     f.p = p;
+    f.gain = 1.0f;
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "pyro32-sdl: SDL_Init: %s\n", SDL_GetError());
         return NULL;
@@ -377,8 +384,75 @@ void frontend_sleep(frontend *f, uint32_t ms)
     SDL_Delay(ms);
 }
 
+void frontend_volume(frontend *f, float gain)
+{
+    f->gain = gain;
+    if (f->audio)
+        SDL_SetAudioStreamGain(f->audio, gain);
+}
+
+/* Queue some silence so device callbacks do not starve between emulator slices. */
+static void cushion(frontend *f, uint32_t rate)
+{
+    static const int16_t zero[2 * 256];
+    for (uint32_t n = rate / 25; n; n -= n < 256 ? n : 256)   /* 40 ms */
+        SDL_PutAudioStreamData(f->audio, zero, 4 * (int)(n < 256 ? n : 256));
+}
+
+void frontend_audio(frontend *f, const int16_t *lr, uint32_t frames, uint32_t rate)
+{
+    if (f->audio_failed)
+        return;
+    SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, (int)rate};
+    if (!f->audio) {
+        if (!SDL_InitSubSystem(SDL_INIT_AUDIO) ||
+            !(f->audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                                    NULL, NULL))) {
+            fprintf(stderr, "pyro32-sdl: no audio output: %s\n", SDL_GetError());
+            f->audio_failed = 1;
+            return;
+        }
+        SDL_SetAudioStreamGain(f->audio, f->gain);
+        f->audio_rate = rate;
+        SDL_AudioDeviceID id = SDL_GetAudioStreamDevice(f->audio);
+        SDL_AudioSpec dev;
+        int sample_frames = 0;
+        const char *name = SDL_GetAudioDeviceName(id);
+        if (SDL_GetAudioDeviceFormat(id, &dev, &sample_frames))
+            fprintf(stderr, "pyro32-sdl: audio via %s to \"%s\" at %d Hz, %d channels, "
+                    "%d-frame device buffer; guest stream %u Hz, gain %.2f\n",
+                    SDL_GetCurrentAudioDriver(), name ? name : "?", dev.freq, dev.channels,
+                    sample_frames, rate, (double)f->gain);
+        cushion(f, rate);
+        SDL_ResumeAudioStreamDevice(f->audio);
+    } else if (rate != f->audio_rate) {
+        SDL_SetAudioStreamFormat(f->audio, &spec, NULL);
+        f->audio_rate = rate;
+    }
+    /* The guest is paced by the host clock, the device by its own, which starts
+     * pulling some time after the stream opens. Keep the SDL backlog near the
+     * 40 ms cushion: past 80 ms, drop incoming frames (at startup these are
+     * silence) instead of letting latency build up. */
+    int queued = SDL_GetAudioStreamQueued(f->audio);
+    f->queued_sum += (uint64_t)queued / 4, f->queued_n++;
+    if (queued > (int)(rate * 4 * 80 / 1000)) {
+        f->audio_dropped += frames;
+        return;
+    }
+    SDL_PutAudioStreamData(f->audio, lr, (int)(4 * frames));
+    f->audio_frames += frames;
+}
+
 void frontend_close(frontend *f)
 {
+    if (f->audio) {
+        fprintf(stderr, "pyro32-sdl: audio sent %llu frames to SDL, dropped %llu to bound "
+                "latency, SDL queue %.0f ms on average\n",
+                (unsigned long long)f->audio_frames, (unsigned long long)f->audio_dropped,
+                f->queued_n ? 1000.0 * (double)f->queued_sum / (double)f->queued_n / f->audio_rate : 0.0);
+        SDL_DestroyAudioStream(f->audio);
+    }
+    f->audio = NULL;
     for (int i = 0; i < MAX_PADS; i++)
         if (f->pads[i].pad) {
             SDL_CloseGamepad(f->pads[i].pad);

@@ -21,6 +21,7 @@ typedef struct {
     void *ctx;
     void (*console)(void *ctx, uint8_t byte);   /* NULL: write to stdout */
     uint32_t (*clock_ms)(void *ctx);            /* NULL: deterministic virtual time */
+    uint64_t (*clock_us)(void *ctx);            /* optional finer real-time clock */
     void (*sleep)(void *ctx, uint32_t ms);      /* real-time sleep; NULL: host_sleep_ms */
 } pyro_host;
 
@@ -49,6 +50,13 @@ typedef struct {
     int32_t result;
 
     char error[256];          /* why the last access was refused */
+
+    /* Optional extension registers at offsets [ext_first, ext_end), such as
+     * audio (emu/audio.c). Without one these offsets are refused as in v1. */
+    void *ext;
+    uint32_t ext_first, ext_end;
+    uint32_t (*ext_read)(void *ext, uint32_t off);
+    void (*ext_write)(void *ext, uint32_t off, uint32_t v);
 } pyro_platform;
 
 /* Map the MMIO window into m. data_dir (created if missing) receives guest
@@ -59,6 +67,12 @@ void pyro_platform_close(pyro_platform *p);
 
 int pyro_platform_key(pyro_platform *p, int pressed, uint8_t doom_key); /* 0, or -1 if full */
 uint32_t pyro_platform_ms(pyro_platform *p);
+/* Platform time in microseconds; pyro_platform_ms() == this / 1000 in virtual time. */
+uint64_t pyro_platform_us(pyro_platform *p);
+/* Refuse the current MMIO access with a message (a bus error for the guest). */
+void pyro_platform_refuse(pyro_platform *p, const char *fmt, ...);
+/* Nonzero if [addr, addr + n) is RAM at or above PYRO_NULL_GUARD. */
+int pyro_platform_ram(const pyro_platform *p, uint32_t addr, uint32_t n);
 
 /* Doom key code for a name such as "enter", "up", "fire", "f1" or "a"; -1 if unknown. */
 int pyro_doom_key(const char *name);

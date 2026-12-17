@@ -1,6 +1,7 @@
 /* pyro32-run and pyro32-sdl: run a platform image (build/doom.hex or a demo)
  * on the virtual Pyro computer of docs/PLATFORM_SPEC.md. The frontend
  * (headless or SDL3) is chosen at link time. */
+#include "audio.h"
 #include "debug.h"
 #include "frontend.h"
 #include "host.h"
@@ -38,6 +39,10 @@ static const char usage[] =
     "  --strict-uninit      stop at the first load of never-written RAM\n"
     "  --image FILE         the image to run (alternative to the last argument)\n"
     "  --user-data NAME     writable storage NAME in the per-user data directory, e.g. doom\n"
+    "  --no-audio           expose platform ABI v1 only (audio registers refused)\n"
+    "  --audio-wav FILE     record all audio output (docs/AUDIO_SPEC.md) as a WAV file\n"
+    "  --audio-hash         print a hash of all audio output at exit\n"
+    "  --audio-trace        log audio READ WRITE UNDERRUN TIME at each present\n"
     "pyro32-sdl:\n"
     "  --scale N            initial window scale (default 2)\n"
     "  --fullscreen         start in fullscreen; Alt+Enter (Cmd+Enter on macOS) toggles\n"
@@ -45,7 +50,9 @@ static const char usage[] =
     "  --no-gamepad         ignore game controllers\n"
     "  --config FILE        read settings from FILE instead of pyro32-sdl.cfg in the\n"
     "                       per-user config directory (see BUILDING.md)\n"
-    "  --no-config          read no settings file\n";
+    "  --no-config          read no settings file\n"
+    "  --volume PERCENT     host playback volume, 0-100 (pyro32-sdl, after capture)\n";
+
 
 typedef struct { uint64_t frame; int mode, code; } key_event; /* mode: 0 up, 1 down, 2 tap */
 typedef struct { uint64_t frame; const char *path; } frame_dump;
@@ -88,6 +95,56 @@ static void console_out(void *ctx, uint8_t c)
 }
 
 static uint32_t host_clock(void *ctx) { (void)ctx; return (uint32_t)(since_start() * 1000); }
+static uint64_t host_clock_us(void *ctx) { (void)ctx; return (uint64_t)(since_start() * 1e6); }
+
+/* Audio output: WAV capture, running hash and the frontend's playback. */
+static struct {
+    FILE *wav;
+    uint32_t wav_rate, last_rate;
+    uint64_t frames, hash, rate_changes;
+} out = {NULL, 0, 0, 0, 0xcbf29ce484222325ull, 0};
+
+static void put32(FILE *f, uint32_t v)
+{
+    const uint8_t b[4] = {v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24};
+    fwrite(b, 1, 4, f);
+}
+
+static void wav_header(FILE *f, uint32_t rate, uint64_t frames)
+{
+    uint32_t bytes = frames > (UINT32_MAX - 36) / 4 ? UINT32_MAX - 36 : (uint32_t)frames * 4;
+    fwrite("RIFF", 1, 4, f); put32(f, 36 + bytes); fwrite("WAVEfmt ", 1, 8, f);
+    put32(f, 16); put32(f, 1 | 2u << 16);            /* PCM, stereo */
+    put32(f, rate); put32(f, rate * 4); put32(f, 4 | 16u << 16);
+    fwrite("data", 1, 4, f); put32(f, bytes);
+}
+
+static void audio_out(void *ctx, const int16_t *lr, uint32_t frames, uint32_t rate)
+{
+    (void)ctx;
+    if (rate != out.last_rate) {        /* part of the hash: same samples at another rate differ */
+        out.rate_changes++;
+        out.last_rate = rate;
+        for (int i = 0; i < 4; i++)
+            out.hash = (out.hash ^ (rate >> 8 * i & 255)) * 0x100000001b3ull;
+    }
+    for (uint32_t i = 0; i < 2 * frames; i++) {
+        uint16_t v = (uint16_t)lr[i];
+        out.hash = (out.hash ^ (v & 255)) * 0x100000001b3ull;
+        out.hash = (out.hash ^ (v >> 8)) * 0x100000001b3ull;
+    }
+    if (out.wav) {
+        if (!out.wav_rate)
+            out.wav_rate = rate;
+        for (uint32_t i = 0; i < 2 * frames; i++) {
+            uint16_t v = (uint16_t)lr[i];
+            fputc(v & 255, out.wav);
+            fputc(v >> 8, out.wav);
+        }
+    }
+    out.frames += frames;
+    frontend_audio(fe, lr, frames, rate);
+}
 static void host_sleep(void *ctx, uint32_t ms) { (void)ctx; frontend_sleep(fe, ms); }
 
 static uint64_t fnv1a(const uint8_t *b, size_t n)
@@ -337,6 +394,10 @@ int main(int argc, char **argv)
     uint64_t frame_ms = 0, warmup = 0, first_cycle = 0;
     double first_time = 0;
     int realtime = frontend_realtime_default, hash = 0, debug = 0, profile = 0, strict = 0;
+    int no_audio = 0, audio_hash = 0, audio_trace = 0;
+    const char *wav_path = NULL;
+    uint64_t volume = 100;
+    static pyro_audio audio;
     const char *watch[16];
     uint32_t addr[16];
     long deref[16];
@@ -414,6 +475,14 @@ int main(int argc, char **argv)
             debug = 1;
         }
         else if (!strcmp(o, "--profile")) profile = 1;
+        else if (!strcmp(o, "--no-audio")) no_audio = 1;
+        else if (!strcmp(o, "--audio-hash")) audio_hash = 1;
+        else if (!strcmp(o, "--audio-trace")) audio_trace = 1;
+        else if (!strcmp(o, "--audio-wav") && v) wav_path = argv[++i];
+        else if (!strcmp(o, "--volume") && v) {
+            if (parse_count(argv[++i], &volume) || volume > 100)
+                return bad_usage("--volume must be 0..100");
+        }
         else if (!strcmp(o, "--strict-uninit")) strict = 1;
         else if (!strcmp(o, "--frame-ms") && v) {
             if (parse_count(argv[++i], &frame_ms) || !frame_ms || frame_ms > 1000)
@@ -529,12 +598,23 @@ int main(int argc, char **argv)
     if (frame_ms && realtime) return bad_usage("fixed frame time requires virtual mode");
     p.cycles_per_ms = frame_ms ? UINT64_MAX : clock_mhz * 1000;
     p.host.console = console_out;
+    if (!no_audio) {
+        pyro_audio_init(&audio, &p);
+        audio.sink = audio_out;
+    }
+    if (wav_path) {
+        if (no_audio || !(out.wav = fopen(wav_path, "wb")))
+            return bad_usage("cannot record audio to --audio-wav");
+        wav_header(out.wav, 0, 0);       /* rewritten at exit */
+    }
     if (realtime) {
         p.host.clock_ms = host_clock;
+        p.host.clock_us = host_clock_us;
         p.host.sleep = host_sleep;
     }
     if (!(fe = frontend_open(&p, &display)))
         return 2;
+    frontend_volume(fe, (float)volume / 100.0f);
     start = host_seconds();
 
     inject(&p, keys, nkeys, 0);
@@ -555,6 +635,8 @@ int main(int argc, char **argv)
         dbg.trace_on = trace_len && p.frames + 1 == trace_frame;
         dbg.trace_lo = (uint32_t)trace_addr, dbg.trace_hi = (uint32_t)(trace_addr + trace_len);
         s = debug ? pyro_debug_run(&dbg, &m, budget) : pyro_run(&m, budget);
+        if (!no_audio)
+            pyro_audio_sync(&audio);
         if (profile && p.frames >= warmup)
             pyro_debug_sample(&dbg, m.pc);
         if (p.titles != titles) {
@@ -575,6 +657,9 @@ int main(int argc, char **argv)
                 }
                 fprintf(stderr,"watch %llu %s %u\n",(unsigned long long)p.frames,watch[i],word);
             }
+            if (audio_trace && !no_audio)
+                fprintf(stderr, "audio %llu %u %u %u %u\n", (unsigned long long)p.frames,
+                        audio.read, audio.write, audio.underrun, audio.time);
             if (hash)
                 fprintf(stderr, "frame %llu %016llx\n", (unsigned long long)p.frames,
                         (unsigned long long)fnv1a(fb, p.width*p.height*4));
@@ -659,6 +744,25 @@ int main(int argc, char **argv)
         pyro_debug_where(&dbg, 1, m.uninit_pc, where, sizeof where);
         fprintf(stderr, "pyro: warning: %llu loads used never-written RAM, first at %s\n",
                 (unsigned long long)m.uninit_reads, where);
+    }
+    if (!no_audio && audio.total) {
+        fprintf(stderr, "pyro: audio %llu frames at %u Hz, %llu underrun frames",
+                (unsigned long long)audio.total, audio.rate, (unsigned long long)audio.total_underrun);
+        if (audio_hash)
+            fprintf(stderr, ", hash %016llx", (unsigned long long)out.hash);
+        fprintf(stderr, "\n");
+        if (audio.uninit)
+            fprintf(stderr, "pyro: warning: audio played %llu never-written frames\n",
+                    (unsigned long long)audio.uninit);
+    }
+    if (out.wav) {
+        if (out.rate_changes > 1)
+            fprintf(stderr, "pyro: warning: audio rate changed; the WAV header uses %u Hz\n",
+                    out.wav_rate);
+        rewind(out.wav);
+        wav_header(out.wav, out.wav_rate ? out.wav_rate : 11025, out.frames);
+        if (fclose(out.wav))
+            fprintf(stderr, "%s: cannot write %s\n", prog, wav_path);
     }
     if (debug && dbg.min_sp)
         fprintf(stderr, "pyro: stack peak %u bytes (SP low %08x), call depth peak %zu\n",

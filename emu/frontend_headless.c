@@ -27,3 +27,10 @@ void frontend_sleep(frontend *f, uint32_t ms)
     (void)f;
     host_sleep_ms(ms);
 }
+
+void frontend_audio(frontend *f, const int16_t *lr, uint32_t frames, uint32_t rate)
+{
+    (void)f, (void)lr, (void)frames, (void)rate;   /* captured by run.c only */
+}
+
+void frontend_volume(frontend *f, float gain) { (void)f, (void)gain; }
