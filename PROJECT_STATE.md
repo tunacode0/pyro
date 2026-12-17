@@ -1,6 +1,6 @@
 # Pyro-32 → DoomGeneric
 
-**Native shareware Doom runs in the Pyro-32 emulator with SDL3.** Platform branch `70999da` merged into main. CPU RTL and the 34-instruction ISA are unchanged. Tag `pyro16-original` preserves Pyro-16.
+**Native shareware Doom runs in the Pyro-32 emulator with SDL3.** Platform branch `70999da` merged into main. CPU RTL and the 34-instruction ISA are unchanged. Tag `pyro16-original` preserves Pyro-16; [archive/pyro16](archive/pyro16/README.md) keeps it documented and testable.
 
 All 80 unmodified DoomGeneric engine units at `e257a095` compile independently. Clang 21 supplies freestanding ILP32 LLVM IR at -O0. The Pyro backend links the engine, runtime and guest adapter into 369,692 code bytes and 408,036 static bytes with zero unresolved symbols. Keep the ignored [offline cache](OFFLINE_SETUP.md) alongside the checkout.
 
