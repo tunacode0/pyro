@@ -28,13 +28,16 @@ ifneq ($(wildcard ../offline/tools/sdl3/lib/libSDL3.0.dylib),)
 	codesign --force --sign - $@
 endif
 
+audio_test: audio_test.c audio.c audio.h audio/pyro_audio.h platform.c platform.h $(CORE)
+	$(CC) $(CFLAGS) -o $@ audio_test.c audio.c platform.c pyro32.c
+
 platform_devices_test: platform_devices_test.c platform.c platform.h ../pyro32/include/pyro_platform.h $(CORE)
 	$(CC) $(CFLAGS) -o $@ platform_devices_test.c platform.c pyro32.c
 
-test:
-	cd .. && python3 emu/platform_check.py && python3 emu/difftest.py
+test: all audio_test
+	cd .. && python3 emu/platform_check.py && python3 emu/audio/audio_check.py && python3 emu/difftest.py
 
 clean:
-	rm -f pyro32emu pyro32-run pyro32-sdl platform_devices_test
+	rm -f pyro32emu pyro32-run pyro32-sdl platform_devices_test audio_test
 
 .PHONY: all test clean

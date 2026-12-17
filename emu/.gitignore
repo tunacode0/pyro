@@ -2,3 +2,4 @@ pyro32emu
 pyro32-run
 pyro32-sdl
 platform_devices_test
+audio_test

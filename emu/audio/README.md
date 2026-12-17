@@ -43,3 +43,14 @@ Doom stores music as MUS lumps. They play on OPL2 FM voices described by the GEN
   - Parse MUS into timed note events, with a test that compares the event sequence against a host parser.
   - Synthesise FM voices with GENMIDI instruments, using a deterministic capture as the golden output.
   - Mix music into the same ring, scaled by the menu music volume.
+
+## Tests
+
+`make -C emu test` runs the device tests and `audio_check.py` alongside the existing platform checks and RTL difftest.
+
+- **`audio_test.c`** covers every register refusal, the v1 host, exact µs→frame timing over an hour, underruns, the counter wrap, volume rounding, stop/restart and never-written frames.
+- **`audio_check.py`** checks:
+  - both demos against Python models, sample for sample
+  - SDL3 playback with dummy drivers, deterministic and real-time
+  - v1 compatibility in both directions
+  - Doom: identical video, deterministic output and no underruns from boot through wipes and play, plus a constant 139 ms queue. The gunshot must equal DSPISTOL decoded on Pyro, and real-time SDL play must run without underruns after startup.
