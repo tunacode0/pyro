@@ -53,3 +53,11 @@ Levels 10 and 11 remain experimental. The cycle benefit was negligible. Timing v
 - Network-denied suite passed including 50,000 float vectors, 224 memory cases, 459/459 emulator–RTL matches over 206,272 cycles and full-memory RTL boot to console MMIO. Full gameplay runs on the emulator.
 - Optimized and original E1M1 replays matched across 80 frames and all watched state. The 25,350-byte saves differed only at 96 code pointers resolving to identical symbols. Fresh optimized processes loaded both saves and matched for 300 more frames with strict memory and stack checks. Other levels and extended manual play remain untested.
 - Gameplay-only samples put R_DrawSpan at 21.85%, R_DrawColumn at 18.45%, __pyro_div at 17.68%, pyro_expand at 10.46% and R_RenderSegLoop at 8.17%. Static instructions fell from 324 to 107 in R_DrawSpan and 265 to 91 in R_DrawColumn. Next investigate reducing live ranges across loops and optimizing constant-count multiword shifts.
+
+## SDK 0.2
+
+The `sdk-0.2` worktree descends from sanitized main `9f8aa61` through recovered SDK work `e88e1c3`. The SDK builds mixed C and assembly images with stable maps and manifests. Aggregate calls follow the [ABI rules](docs/SDK_ABI.md). The runtime adds dynamic formatting, binary32 and binary64 operations and comparisons, and qsort/bsearch. [SDK commands and runner configuration](docs/SDK_GUIDE.md) cover the optional AUD1 API.
+
+- Apple Silicon macOS passed the offline suite, including 459 emulator–RTL comparisons, all 59 declared runtime links, seven base SDK examples at O0 and O9, host-differential compiler tests, and an independently built CMake runner. Linux and Windows execution remain unverified.
+- The AUD1 runner from `175b986` produced exactly 64 expected stereo frames at 8 kHz and zero underruns at O0 and O9. Its WAV format tag needs a host-side correction for standard readers.
+- The updated engine linked all 80 units with zero unresolved symbols (380,696 code bytes and 408,120 static bytes). Extended E1M1–E1M9 validation matched all 6,000 host game-state samples and frame hashes with no unwritten RAM reads. Cross-save validation passed with the existing sprite overread differences.
