@@ -1,9 +1,7 @@
 /* No window and no host input: frames go to --dump-frame/--frame-hash and
  * keys come from --key scripts. */
-#define _DEFAULT_SOURCE
 #include "frontend.h"
-
-#include <time.h>
+#include "host.h"
 
 struct frontend { int unused; };
 
@@ -25,6 +23,5 @@ void frontend_close(frontend *f) { (void)f; }
 void frontend_sleep(frontend *f, uint32_t ms)
 {
     (void)f;
-    struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000};
-    nanosleep(&t, NULL);
+    host_sleep_ms(ms);
 }

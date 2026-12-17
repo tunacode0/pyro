@@ -1,13 +1,9 @@
 /* Device-level tests of emu/platform.c, one peripheral at a time, through
  * the MMIO callbacks. Storage runs against a temporary data directory. */
-#define _DEFAULT_SOURCE
 #include "platform.h"
 
-#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "platform_devices_test:%d: %s\n", __LINE__, #c); failures++; } } while (0)
@@ -200,7 +196,7 @@ static void test_storage(const char *root)
         wr(PYRO_PATH, put_string(0x400, escapes[i]));
         CHECK(cmd(PYRO_OPEN_W) == -13 && cmd(PYRO_OPEN_R) == -13 && cmd(PYRO_MKDIR) == -13);
     }
-    CHECK(access(outside, F_OK) != 0);
+    CHECK(!host_exists(outside));
     wr(PYRO_PATH, 0);
     CHECK(cmd(PYRO_OPEN_R) == -14);                  /* null pointer */
     wr(PYRO_PATH, 0x7000);
@@ -220,8 +216,10 @@ static void test_storage(const char *root)
     wr(PYRO_PATH, put_string(0x400, "other"));
     wr(PYRO_BUFFER, put_string(0x800, "doom1.wad"));
     CHECK(cmd(PYRO_RENAME) == -30);
-    struct stat st;
-    CHECK(stat(iwad, &st) == 0 && st.st_size == 12);
+    host_file *wad = NULL;
+    CHECK(host_open_path(iwad, &wad) == 0 && host_size(wad) == 12);   /* untouched */
+    if (wad)
+        host_close(wad);
 
     wr(PYRO_PATH, put_string(0x400, "doom1.wad"));
     for (int i = 1; i <= PYRO_HANDLES; i++)
@@ -275,10 +273,9 @@ static void test_core_integration(void)
 int main(void)
 {
     char root[1024];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(root, sizeof root, "%s/pyro-devices-XXXXXX", tmp && *tmp ? tmp : "/tmp");
-    if (!mkdtemp(root)) {
-        perror("mkdtemp");
+    host_init();
+    if (host_temp_dir("pyro-devices", root, sizeof root)) {
+        perror("temporary directory");
         return 1;
     }
     test_console_timer_keys();
@@ -291,7 +288,7 @@ int main(void)
     for (unsigned i = 0; i < 4; i++) {
         char path[1100];
         snprintf(path, sizeof path, "%s/%s", root, made[i]);
-        if (i == 2 ? unlink(path) : rmdir(path)) {
+        if (host_remove_path(path)) {
             perror(path);
             failures++;
         }

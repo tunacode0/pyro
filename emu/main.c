@@ -2,6 +2,7 @@
  * isa.Program.save) in the same machine as pyro32/tb.sv. */
 #include "pyro32.h"
 #include "../pyro32/include/pyro_platform.h"
+#include "host.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,7 @@ int main(int argc, char **argv)
     unsigned long long ram = 65536, max_cycles = 0, expect = 0;
     const char *image = NULL, *trace = NULL, *data[16];
     int full = 0, ndata = 0, strict = 0, have_expect = 0;
+    host_init();
 
     for (int i = 1; i < argc; i++) {
         const char *o = argv[i];
@@ -111,7 +113,7 @@ int main(int argc, char **argv)
     }
     if (full) m.ram_size = PYRO_RAM_SIZE;
     if (trace) {
-        m.trace = strcmp(trace, "-") ? fopen(trace, "w") : stdout;
+        m.trace = strcmp(trace, "-") ? fopen(trace, "wb") : stdout;
         if (!m.trace) {
             fprintf(stderr, "pyro32emu: cannot write %s\n", trace);
             return 2;

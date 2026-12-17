@@ -1,14 +1,12 @@
 /* pyro32-run and pyro32-sdl: run a platform image (build/doom.hex or a demo)
  * on the virtual Pyro computer of docs/PLATFORM_SPEC.md. The frontend
  * (headless or SDL3) is chosen at link time. */
-#define _DEFAULT_SOURCE
 #include "debug.h"
 #include "frontend.h"
+#include "host.h"
 
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#include <zlib.h>
 
 static const char usage[] =
     "usage: %s [options] image.hex\n"
@@ -44,13 +42,11 @@ typedef struct { uint64_t frame; const char *path; } frame_dump;
 
 static FILE *console_copy;
 static frontend *fe;
-static struct timespec start;
+static double start;
 
 static double since_start(void)
 {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (double)(t.tv_sec - start.tv_sec) + (double)(t.tv_nsec - start.tv_nsec) / 1e9;
+    return host_seconds() - start;
 }
 
 /* Queue the key events scripted for a frame: presses and taps, then releases and taps. */
@@ -83,23 +79,47 @@ static uint64_t fnv1a(const uint8_t *b, size_t n)
     return h;
 }
 
+/* PNG writer without zlib: the image data is stored in uncompressed deflate
+ * blocks. Larger files than compressed PNG, but no dependency, and any PNG
+ * reader (and the Python tests' zlib.decompress) accepts them. */
+static uint32_t crc_update(uint32_t crc, const uint8_t *b, size_t n)
+{
+    static uint32_t table[256];
+    if (!table[1])
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; k++)
+                c = c & 1 ? 0xedb88320u ^ c >> 1 : c >> 1;
+            table[i] = c;
+        }
+    crc = ~crc;
+    for (size_t i = 0; i < n; i++)
+        crc = table[(crc ^ b[i]) & 255] ^ crc >> 8;
+    return ~crc;
+}
+
+static void be32(uint8_t *out, uint32_t v)
+{
+    out[0] = (uint8_t)(v >> 24), out[1] = (uint8_t)(v >> 16), out[2] = (uint8_t)(v >> 8), out[3] = (uint8_t)v;
+}
+
 static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
 {
-    uint8_t head[8] = {n >> 24, n >> 16 & 255, n >> 8 & 255, n & 255,
-                       (uint8_t)type[0], (uint8_t)type[1], (uint8_t)type[2], (uint8_t)type[3]};
-    uLong crc = crc32(crc32(0, head + 4, 4), data, n);
-    uint8_t tail[4] = {crc >> 24 & 255, crc >> 16 & 255, crc >> 8 & 255, crc & 255};
+    uint8_t head[8], tail[4];
+    be32(head, n);
+    memcpy(head + 4, type, 4);
+    be32(tail, crc_update(crc_update(0, head + 4, 4), data, n));
     fwrite(head, 1, 8, f);
-    fwrite(data, 1, n, f);
+    if (n)
+        fwrite(data, 1, n, f);
     fwrite(tail, 1, 4, f);
 }
 
 static int write_png(const char *path, const uint8_t *xrgb, int width, int height)
 {
-    const uLong row = 1 + width * 3, raw_len = row * height;
-    uint8_t *raw = malloc(raw_len);
-    uLongf z_len = compressBound(raw_len);
-    uint8_t *z = malloc(z_len);
+    const size_t row = 1 + (size_t)width * 3, raw_len = row * (size_t)height;
+    const size_t blocks = raw_len / 65535 + 1, z_len = 2 + raw_len + 5 * blocks + 4;
+    uint8_t *raw = malloc(raw_len), *z = malloc(z_len);
     FILE *f = raw && z ? fopen(path, "wb") : NULL;
     int ok = f != NULL;
     if (ok) {
@@ -111,14 +131,31 @@ static int write_png(const char *path, const uint8_t *xrgb, int width, int heigh
                 out[0] = px[2], out[1] = px[1], out[2] = px[0];
             }
         }
-        ok = compress2(z, &z_len, raw, raw_len, 6) == Z_OK;
-    }
-    if (ok) {
-        const uint8_t ihdr[13] = {0, 0, width >> 8, width & 255, 0, 0, height >> 8, height & 255,
-                                         8, 2, 0, 0, 0};
+        uint8_t *o = z;
+        *o++ = 0x78, *o++ = 0x01;                       /* zlib header, no dictionary */
+        uint32_t s1 = 1, s2 = 0;                        /* Adler-32 */
+        for (size_t at = 0; at < raw_len || at == 0; ) {
+            size_t n = raw_len - at > 65535 ? 65535 : raw_len - at;
+            *o++ = at + n == raw_len;                   /* BFINAL, BTYPE 00 (stored) */
+            *o++ = (uint8_t)n, *o++ = (uint8_t)(n >> 8);
+            *o++ = (uint8_t)~n, *o++ = (uint8_t)(~n >> 8);
+            memcpy(o, raw + at, n);
+            for (size_t i = 0; i < n; i++) {
+                s1 = (s1 + raw[at + i]) % 65521;
+                s2 = (s2 + s1) % 65521;
+            }
+            o += n;
+            at += n;
+            if (!n)
+                break;
+        }
+        be32(o, s2 << 16 | s1);
+        o += 4;
+        const uint8_t ihdr[13] = {0, 0, (uint8_t)(width >> 8), (uint8_t)width,
+                                  0, 0, (uint8_t)(height >> 8), (uint8_t)height, 8, 2, 0, 0, 0};
         fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
         chunk(f, "IHDR", ihdr, 13);
-        chunk(f, "IDAT", z, (uint32_t)z_len);
+        chunk(f, "IDAT", z, (uint32_t)(o - z));
         chunk(f, "IEND", NULL, 0);
     }
     if (f && fclose(f))
@@ -150,6 +187,7 @@ static int bad_usage(const char *why)
 int main(int argc, char **argv)
 {
     prog = frontend_name;
+    host_init();
     const char *ram_dump = NULL;
     unsigned long long trace_frame = 0, trace_addr = 0, trace_len = 0;
     const char *image = NULL, *iwad = NULL, *data_dir = NULL, *map = NULL, *console_path = NULL;
@@ -286,7 +324,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s: %s\n", prog, p.error);
         return 2;
     }
-    if (console_path && !(console_copy = fopen(console_path, "w"))) {
+    if (console_path && !(console_copy = fopen(console_path, "wb"))) {
         fprintf(stderr, "%s: cannot write %s\n", prog, console_path);
         return 2;
     }
@@ -301,7 +339,7 @@ int main(int argc, char **argv)
     }
     if (!(fe = frontend_open(&p, (int)scale)))
         return 2;
-    clock_gettime(CLOCK_MONOTONIC, &start);
+    start = host_seconds();
 
     inject(&p, keys, nkeys, 0);
 

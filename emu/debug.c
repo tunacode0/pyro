@@ -1,9 +1,15 @@
-#define _DEFAULT_SOURCE
 #include "debug.h"
 #include "platform.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+static char *copy_string(const char *s)        /* strdup is not ISO C */
+{
+    size_t n = strlen(s) + 1;
+    char *out = malloc(n);
+    return out ? memcpy(out, s, n) : NULL;
+}
 
 static int by_addr(const void *a, const void *b)
 {
@@ -32,7 +38,7 @@ int pyro_debug_load_map(pyro_debug *d, const char *path)
             }
             *list = grown;
         }
-        (*list)[(*n)++] = (pyro_symbol){addr, strdup(name)};
+        (*list)[(*n)++] = (pyro_symbol){addr, copy_string(name)};
     }
     fclose(f);
     qsort(d->code, d->ncode, sizeof *d->code, by_addr);
