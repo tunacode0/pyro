@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT/'sdk'))
-from pyro import DEFAULT_OPT, LEVELS, RUN, build
+from pyro import DEFAULT_OPT, LEVELS, build, clang, find_runner
 
 
 def execute(command, work):
@@ -24,13 +24,13 @@ def execute(command, work):
 def test(folder):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        host = root/'host'
-        subprocess.run(['clang','-std=c11','-O2','-Wall','-Werror','-I',folder,
+        host = root/'host.exe'
+        subprocess.run([clang(),'-std=c11','-O2','-Wall','-Werror','-I',folder,
                         *sorted(folder.glob('*.c')), '-o',host], check=True)
         expected, _ = execute([host], root/'reference')
         for level in (0, DEFAULT_OPT):
             path, code, data = build(folder, level)
-            actual, log = execute([RUN,'--debug','--strict-uninit','--max-cycles','50000000',
+            actual, log = execute([find_runner(),'--debug','--strict-uninit','--max-cycles','50000000',
                                    '--data-dir','.',path], root/f'O{level}')
             done = re.search(r'pyro: halted with status 0 after (\d+) cycles', log)
             if not done or actual != expected:
@@ -46,7 +46,6 @@ if __name__ == '__main__':
     parser.add_argument('-O', type=int, choices=range(len(LEVELS)), default=DEFAULT_OPT)
     args = parser.parse_args()
     if args.test:
-        subprocess.run(['make','-s','-C',ROOT/'emu','pyro32-run'], check=True)
         print('app       opt   code   data     cycles  output')
         for name in ('records','text','heap','matrix','files'):
             test(HERE/name)

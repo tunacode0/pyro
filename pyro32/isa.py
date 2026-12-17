@@ -80,6 +80,6 @@ class Program:
     def save(self, path):
         self.link()
         data = self.data + bytes(-len(self.data)%4)
-        path.with_suffix('.data.hex').write_text(''.join(
-            data[i:i+4][::-1].hex()+'\n' for i in range(0,len(data),4)))
-        path.write_text("".join(f"{w:08x}\n" for w in self.words))
+        path.with_suffix('.data.hex').write_bytes(''.join(
+            data[i:i+4][::-1].hex()+'\n' for i in range(0,len(data),4)).encode('ascii'))
+        path.write_bytes("".join(f"{w:08x}\n" for w in self.words).encode("ascii"))

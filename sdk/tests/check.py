@@ -1,5 +1,6 @@
 """Differential tests of the SDK against the local C library and libm."""
 import math
+import os
 from pathlib import Path
 import random
 import struct
@@ -9,12 +10,12 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from pyro import ROOT, RUN, build, DEFAULT_OPT
+from pyro import build, clang, DEFAULT_OPT, find_runner
 
 
 def guest(source, level, env=()):
     path = build(source, level, tmp/'test.hex', env)[0]
-    r = subprocess.run([RUN, '--debug', '--strict-uninit', '--max-cycles', '2000000000',
+    r = subprocess.run([find_runner(), '--debug', '--strict-uninit', '--max-cycles', '2000000000',
                         '--data-dir',tmp,path], capture_output=True, text=True, timeout=90)
     if f'halted with status {r.returncode} ' not in r.stderr:
         raise RuntimeError(r.stderr)
@@ -22,10 +23,11 @@ def guest(source, level, env=()):
 
 
 def host(src):
-    exe = tmp/'host'
-    subprocess.run(['clang','-std=c11','-D_DARWIN_C_SOURCE','-DHOST','-O1',src,'-o',exe],check=True)
-    return subprocess.run([exe], cwd=tmp, capture_output=True, text=True,
-                          env={'SDK_TEST':'A=B "test"', 'SDK_EMPTY':''})
+    exe = tmp/'host.exe'
+    subprocess.run([clang(),'-std=c11','-D_POSIX_C_SOURCE=200809L','-DHOST','-O1',src,'-o',exe],check=True)
+    env = dict(os.environ, SDK_TEST='A=B "test"', SDK_EMPTY='')
+    env.pop('SDK_MISSING', None)
+    return subprocess.run([exe], cwd=tmp, capture_output=True, text=True, env=env)
 
 
 def libc():
@@ -105,6 +107,5 @@ int main(void) {
 
 with TemporaryDirectory() as directory:
     tmp = Path(directory)
-    subprocess.run(['make','-s','-C',ROOT/'emu','pyro32-run'],check=True)
     libc()
     trig()

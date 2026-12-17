@@ -5,7 +5,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'sdk'))
-from pyro import ROOT, RUN, DEFAULT_OPT, compile_c, save
+from pyro import ROOT, DEFAULT_OPT, compile_c, find_runner, save
 
 
 def exports(tmp):
@@ -35,7 +35,7 @@ def loader(tmp):
     compile_c([source], full=True, opt=DEFAULT_OPT).save(path)
 
     def check(status, message):
-        result = subprocess.run([RUN, '--max-cycles', '10000', path], text=True,
+        result = subprocess.run([find_runner(), '--max-cycles', '10000', path], text=True,
                                 capture_output=True, timeout=10)
         if result.returncode != status or message not in result.stderr:
             raise RuntimeError(result.stderr)
@@ -67,7 +67,7 @@ int main(void) {
     path = tmp/'resize.hex'
     save(compile_c([source], full=True, opt=DEFAULT_OPT), path)
     for flags in ([], ['--strict-uninit']):
-        result = subprocess.run([RUN, '--debug', '--max-cycles', '1000000', *flags, path],
+        result = subprocess.run([find_runner(), '--debug', '--max-cycles', '1000000', *flags, path],
                                 text=True, capture_output=True, timeout=10)
         print('realloc 3 -> 64', *flags, result.stderr.strip())
         if result.returncode or 'halted with status 0' not in result.stderr or 'never-written' in result.stderr:
@@ -75,7 +75,6 @@ int main(void) {
 
 
 if __name__ == '__main__':
-    subprocess.run(['make','-s','-C',ROOT/'emu','pyro32-run'], check=True)
     with TemporaryDirectory() as tmp:
         exports(Path(tmp))
         loader(Path(tmp))

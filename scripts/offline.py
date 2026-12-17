@@ -147,7 +147,8 @@ def main(temp, args):
     run('python3','emu/platform_check.py')
     run('python3','apps/app.py','--test')
     run('python3','apps/probe.py')
-    run('python3','sdk/tests/check.py')
+    os.environ['PYRO_REQUIRE_RTL'] = '1'
+    run('python3','sdk/pyro.py','test')
     run('python3','emu/validation/validate.py','runtime')
     print('Offline build and regression suite passed')
 

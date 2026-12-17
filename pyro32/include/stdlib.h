@@ -11,3 +11,5 @@ int atoi(const char *);
 double atof(const char *);
 char *getenv(const char *);
 int system(const char *);
+void qsort(void *, size_t, size_t, int (*)(const void *, const void *));
+void *bsearch(const void *, const void *, size_t, size_t, int (*)(const void *, const void *));

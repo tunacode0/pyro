@@ -16,13 +16,13 @@ All ten runs halted successfully with stack, null and uninitialized-read checks.
 
 | App and workload | O0 cycles | O9 cycles | O9 code bytes |
 |---|---:|---:|---:|
-| records · insertion sort and first-match binary search, 256 keys | 1,768,339 | 486,728 | 10,316 |
-| text · whitespace, case, search and overlapping move | 21,919 | 7,278 | 11,684 |
-| heap · grow a vector from 4 to 512 elements and verify prefix sums | 117,782 | 44,787 | 11,188 |
-| matrix · transpose and multiply 16×16 integers | 473,822 | 213,180 | 10,204 |
+| records · insertion sort and first-match binary search, 256 keys | 1,769,764 | 489,253 | 12,544 |
+| text · whitespace, case, search and overlapping move | 23,615 | 11,821 | 13,912 |
+| heap · grow a vector from 4 to 512 elements and verify prefix sums | 119,275 | 47,330 | 13,416 |
+| matrix · transpose and multiply 16×16 integers | 475,254 | 215,701 | 12,432 |
 | files · write, rename, reopen, seek, short read and EOF | 17,768 | 6,991 | 3,600 |
 
-The probe independently links 50/50 declarations across five headers. Its three-byte realloc reproducer now passes strict memory checks. See the [SDK guide](../sdk/README.md) for supported features and limitations.
+The probe independently links 52/52 declarations across five headers. Its three-byte realloc reproducer now passes strict memory checks. See the [SDK guide](../sdk/README.md) for supported features and limitations.
 
 ## Loading and command line
 

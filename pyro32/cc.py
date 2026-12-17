@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 from isa import Program
+from toolchain import clang, source_prefix
 import wide
 from opt import Buffer, LEVELS
 from word_memory import emit_memory
@@ -21,7 +22,7 @@ def args(text):
     for part in split(text):
         if part == '...':
             break
-        m = re.fullmatch(r'(i1|i8|i16|i32|i64|float|double|ptr) (?:(?:noundef|signext|zeroext|align \d+) )*'
+        m = re.fullmatch(r'(i1|i8|i16|i32|i64|float|double|ptr) (?:(?:noundef|signext|zeroext|dead_on_unwind|noalias|writable|readonly|nonnull|sret\([^)]+\)|byval\([^)]+\)|align \d+) )*'
                          r'([%@][\w.]+|-?\d+(?:\.\d+e[+-]\d+)?|0x[0-9A-F]+|null|true|false|getelementptr .+|inttoptr .+|ptrtoint \(ptr .+ to i32\))', part)
         if not m:
             raise ValueError(f'unsupported argument: {part}')
@@ -46,7 +47,7 @@ def locations(params, fixed):
 
 class Function:
     """Keep SSA temporaries in stack slots so calls can clobber R1..R5."""
-    def __init__(self, p, name, params, lines, layout):
+    def __init__(self, p, name, params, lines, layout, byval=()):
         out = p
         if getattr(out, 'opt', 0):
             p = Buffer()
@@ -66,6 +67,14 @@ class Function:
                 size = (size + 15) & -16
                 self.objects[m[1]] = size
                 size += layout.lookup(m[2]).size
+        copies = []
+        for param, kind, alignment in byval:
+            n = layout.lookup(kind).size
+            if alignment > 16:
+                raise ValueError(f'{name}: unsupported byval alignment {alignment}')
+            size = align(size, alignment)
+            copies.append((param, size, n))
+            size += n
         # LLVM phi values are parallel copies on incoming control-flow edges.
         self.edges = {}
         target = None
@@ -75,13 +84,13 @@ class Function:
             elif ' = phi ' in line:
                 dest, spec = line.split(' = phi ')
                 kind, values = spec.split(' ', 1)
-                if kind not in ('ptr','i1','i8','i16','i32','i64'):
+                if kind not in ('ptr','i1','i8','i16','i32','i64','float','double'):
                     raise ValueError('unsupported phi: '+kind)
                 for item in split(values):
                     m = re.fullmatch(r'\[ (.+), %(\d+) \]', item)
                     if not m:
                         raise ValueError(item)
-                    self.edges.setdefault((m[2],target), []).append((dest,m[1],kind=='i64'))
+                    self.edges.setdefault((m[2],target), []).append((dest,m[1],kind in ('i64','double')))
         scratch = align(size, 8)
         size = scratch + max(map(len, self.edges.values()), default=0)*8
         self.frame = align(size, 16)
@@ -95,6 +104,12 @@ class Function:
                     self.emit('LOAD', LR, SP, imm=self.frame+offset+4*word)
                 self.emit('STORE', LR if reg is None else reg+word, SP,
                           imm=self.slots[param]+4*word)
+        for param, offset, size in copies:
+            self.emit('ADDI', 1, SP, imm=offset)
+            self.get(param, 2)
+            p.const(3, size)
+            p.jump('CALL', 'memcpy')
+            self.emit('STORE', 1, SP, imm=self.slots[param])
         self.current = str(len(params))  # implicit unnamed entry block
         for line in lines:
             if ' = phi ' in line or (p is not out and ' = alloca ' in line):
@@ -256,23 +271,47 @@ class Function:
                 self.p.const(3, stride)
                 emit('MUL', 2, 2, 3)
                 emit('ADD', 1, 1, 2)
-        elif m := re.fullmatch(r'(sitofp i32|fptosi float|fpext float|fptrunc double) (\S+) to (\w+)', s):
+        elif m := re.fullmatch(r'(sitofp i32|uitofp i32|fptosi (?:float|double)|fptoui (?:float|double)|fpext float|fptrunc double) (\S+) to (\w+)', s):
             helpers = {('sitofp i32','float'): '__floatsisf',
+                       ('sitofp i32','double'): '__floatsidf',
+                       ('uitofp i32','float'): '__floatunsisf',
+                       ('uitofp i32','double'): '__floatunsidf',
                        ('fptosi float','i32'): '__fixsfsi',
+                       ('fptosi double','i32'): '__fixdfsi',
+                       ('fptoui float','i32'): '__fixunssfsi',
+                       ('fptoui double','i32'): '__fixunsdfsi',
                        ('fpext float','double'): '__extendsfdf2',
                        ('fptrunc double','float'): '__truncdfsf2'}
+            helper = helpers.get((m[1],m[3]))
+            if not helper:
+                raise ValueError(f'{self.name}: unsupported conversion: {s}')
             get(m[2], pair=m[1].endswith('double'))
-            self.p.jump('CALL', helpers[m[1],m[3]])
+            self.p.jump('CALL', helper)
             return m[3] == 'double'
-        elif m := re.fullmatch(r'(fmul|fdiv|fsub) float (\S+), (\S+)', s):
-            get(m[2])
-            get(m[3], 2)
-            self.p.jump('CALL', '__'+m[1][1:]+'sf3')
-        elif m := re.fullmatch(r'fcmp olt double (\S+), (\S+)', s):
-            get(m[1], pair=True)
-            get(m[2], 3, True)
-            self.p.jump('CALL', '__ltdf2')
-            emit('SLT', 1, 1, 0)
+        elif m := re.fullmatch(r'(fadd|fmul|fdiv|fsub|fneg) (float|double) (\S+?)(?:, (\S+))?', s):
+            pair = m[2] == 'double'
+            get(m[3], pair=pair)
+            if m[1] == 'fneg':
+                self.p.const(3, 0x80000000)
+                emit('XOR', 1+pair, 1+pair, 3)
+            else:
+                if m[4] is None:
+                    raise ValueError(s)
+                get(m[4], 2+pair, pair)
+                self.p.jump('CALL', '__'+m[1][1:]+('df3' if pair else 'sf3'))
+            return pair
+        elif m := re.fullmatch(r'fcmp (\w+) (float|double) (\S+), (\S+)', s):
+            masks = dict(false=0, oeq=2, ogt=4, oge=6, olt=1, ole=3, one=5, ord=7,
+                         ueq=10, ugt=12, uge=14, ult=9, ule=11, une=13, uno=8, true=15)
+            if m[1] not in masks:
+                raise ValueError(s)
+            pair = m[2] == 'double'
+            get(m[3], pair=pair)
+            get(m[4], 2+pair, pair)
+            self.p.jump('CALL', '__pyro_fcmp64' if pair else '__pyro_fcmp32')
+            self.p.const(2, masks[m[1]])
+            emit('AND', 1, 1, 2)
+            emit('SLTU', 1, 0, 1)
         elif m := re.fullmatch(r'(sext|zext) (i1|i8|i16|i32) (\S+) to (i16|i32|i64)|trunc (i16|i32|i64) (\S+) to (i8|i16|i32)', s):
             val = m[3] or m[6]
             get(val, pair=m[5] == 'i64')
@@ -288,8 +327,8 @@ class Function:
                 else:
                     emit('LI', 2)
                 return True
-        elif m := re.fullmatch(r'select i1 (%\d+), (i32|i64|ptr) (\S+), \2 (\S+)', s):
-            pair = m[2] == 'i64'
+        elif m := re.fullmatch(r'select i1 (%\d+), (i32|i64|ptr|float|double) (\S+), \2 (\S+)', s):
+            pair = m[2] in ('i64','double')
             get(m[1], 3)
             get(m[3], pair=pair)
             done = block(dest + '.selected')
@@ -361,14 +400,22 @@ MAP = {name: int(value,16) for name,value in re.findall(
     r'#define PYRO_(\w+)\s+(0x[0-9a-f]+)u', (HERE/'include/pyro_platform.h').read_text())}
 
 
-def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), defines=(), opt=0):
+def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), defines=(), opt=0, assemble=None):
     p = Program()
     p.opt = opt
     p.leaves = {}
     p.const(SP, MAP['STACK_TOP'] if full else 65536)
     p.jump('CALL', 'main')
     p.emit('HALT', 1)
-    compile_units(p, sources, includes, defines)
+    for source in sources:
+        if Path(source).suffix in ('.s', '.S'):
+            if assemble is None:
+                raise ValueError(f'{source}: use the SDK to link assembly units')
+            assemble(p, source, includes, defines)
+        else:
+            compile_units(p, [source], includes, defines)
+    if p.unresolved() & {'qsort', 'bsearch'}:
+        compile_units(p, [HERE/'search.c'], [])
     if 'getenv' in p.unresolved():
         compile_units(p, [HERE/'env.c'], [])
         if 'pyro_environment' in p.unresolved():
@@ -402,9 +449,11 @@ def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), de
         compile_units(p, [HERE/'trig.c'], [])
     needed = p.unresolved()
     if needed & {'fabs','__extendsfdf2','__floatsisf','__fixsfsi','__truncdfsf2',
-                 '__ltdf2','__mulsf3','__divsf3','__subsf3'}:
+                 '__ltdf2','__mulsf3','__divsf3','__subsf3','__addsf3',
+                 '__floatsidf','__floatunsidf','__floatunsisf','__fixdfsi','__fixunsdfsi','__fixunssfsi',
+                 '__adddf3','__subdf3','__muldf3','__divdf3','__pyro_fcmp32','__pyro_fcmp64'}:
         compile_units(p, [HERE/'fp.c'], [])
-    if any(name.startswith('__pyro_') for name in p.unresolved()):
+    if p.unresolved() & {'__pyro_div','__pyro_sdiv','__pyro_rem','__pyro_srem'}:
         compile_units(p, [HERE/'runtime.c'], [])
         p.label('__pyro_divzero')
         p.emit('DIV', 1, 1, 0)  # same fault as native 32-bit division
@@ -432,9 +481,10 @@ def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), de
 def compile_units(p, sources, includes, defines=()):
     for src in sources:
         # Select an ILP32 little-endian C layout only. Clang stops at LLVM IR.
-        cmd = ['clang','-target','wasm32','-ffreestanding','-ffp-contract=off','-O0','-S','-emit-llvm',
+        path = Path(src).resolve()
+        cmd = [clang(),source_prefix(path),'-target','wasm32','-ffreestanding','-ffp-contract=off','-O0','-S','-emit-llvm',
                *(['-ftrivial-auto-var-init=zero'] if getattr(p, 'opt', 0) else []),
-               *['-D'+d for d in defines], *['-I'+str(i) for i in includes], '-I'+str(HERE/'include'), str(src), '-o', '-']
+               *['-D'+d for d in defines], *['-I'+str(i) for i in includes], '-I'+str(HERE/'include'), str(path), '-o', '-']
         ir = subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
         # Scope local symbols per translation unit, leaving quoted data intact.
         locals_ = set(re.findall(r'^@([\w.]+) = (?:private|internal) ', ir, re.M))
@@ -451,12 +501,23 @@ def compile_units(p, sources, includes, defines=()):
                 continue
             line = raw.split(';')[0].split(', !')[0].strip()
             if line.startswith('define '):
-                m = re.fullmatch(r'define .*?\b(?:void|i1|i8|i16|i32|i64|float|double|ptr) @([\w.]+)\((.*?)\).*?\{', line)
+                m = re.fullmatch(r'define .*?\b(?:void|i1|i8|i16|i32|i64|float|double|ptr) @([\w.]+)\((.*)\)[^()]*\{', line)
                 if not m:
                     raise ValueError(line)
                 name, params, body = m[1], args(m[2]), []
+                byval = []
+                for arg in split(m[2]):
+                    if 'byval(' not in arg:
+                        continue
+                    hit = re.search(r'byval\(([^)]+)\) align (\d+) (%\d+)$', arg)
+                    if not hit:
+                        raise ValueError(f'{path}: unsupported byval parameter: {arg}')
+                    byval.append((hit[3], hit[1], int(hit[2])))
             elif line == '}':
-                Function(p, name, params, body, layout)
+                try:
+                    Function(p, name, params, body, layout, byval)
+                except (ValueError, KeyError) as exc:
+                    raise ValueError(f'{path}: {name}: {exc}') from exc
                 body = None
             elif body is not None and line:
                 if body and body[-1].startswith('switch ') and not body[-1].endswith(']'):
@@ -477,3 +538,5 @@ if __name__ == '__main__':
         compile_c(options.sources, options.I, options.full, opt=options.O).save(options.o)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, exc.stderr)
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f'pyro-cc: {exc}\n')
