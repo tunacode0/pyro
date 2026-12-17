@@ -374,7 +374,7 @@ def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), de
     if p.unresolved() & {'sscanf','atof'}:
         compile_units(p, [HERE/'parse.c'], [])
     if p.unresolved() & {'fflush','fclose','fopen','fseek','ftell','fread','fwrite',
-                         'stdout','stderr','putchar','puts','remove','rename','mkdir','system','errno'}:
+                         'stdout','stderr','putchar','puts','remove','rename','mkdir','system'}:
         compile_units(p, [HERE/'io.c'], [])
     if 'exit' in p.unresolved():
         p.label('exit')
@@ -412,6 +412,8 @@ def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), de
         p.emit('XOR', 1, 1, 2)
         p.emit('SUB', 1, 1, 2)
         p.emit('JR', a=LR)
+    if 'errno' in p.unresolved():
+        compile_units(p, [HERE/'error.c'], [])
     if full and (len(p.words)*4 > MAP['ROM_SIZE'] or len(p.data) > MAP['HEAP_BASE']):
         raise ValueError('full image exceeds ROM or static RAM')
     return p

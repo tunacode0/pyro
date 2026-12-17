@@ -93,7 +93,7 @@ HEAP_BASE, HEAP_END, STACK_TOP = 0x100000, 0xe00000, 0xf00000
 
 
 def heap_walk(ram):
-    """Walk pyro32/heap.c blocks {size, used, next, prev}; return stats or raise on damage."""
+    """Walk pyro32/heap.c blocks {capacity, requested, next, prev}; return stats or raise on damage."""
     import struct
     addr, prev, stats = HEAP_BASE, 0, dict(blocks=0, used=0, free=0, largest_free=0, top=HEAP_BASE)
     if struct.unpack_from('<I', ram, addr)[0] == 0:
@@ -101,7 +101,7 @@ def heap_walk(ram):
     while addr:
         size, used, nxt, back = struct.unpack_from('<4I', ram, addr)
         end = addr + 16 + size
-        if back != prev or used not in (0, 1) or size % 16 or end > HEAP_END or \
+        if back != prev or used > size or not size or size % 16 or end > HEAP_END or \
                 (nxt and nxt != end) or (not nxt and end != HEAP_END):
             raise ValueError(f'heap block {addr:08x} damaged: size {size} used {used} '
                              f'next {nxt:08x} prev {back:08x} (expected prev {prev:08x})')

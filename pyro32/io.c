@@ -7,7 +7,7 @@
 struct PyroFile { int handle, pos, writable; };
 static FILE console, files[16];
 FILE *stdout = &console, *stderr = &console;
-int errno;
+
 
 static int command(unsigned op) {
     pyro_write(PYRO_CMD,op);

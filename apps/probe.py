@@ -66,8 +66,7 @@ int main(void) {
         result = subprocess.run([RUN, '--debug', '--max-cycles', '1000000', *flags, path],
                                 text=True, capture_output=True, timeout=10)
         print('realloc 3 -> 64', *flags, result.stderr.strip())
-        if 'halted with status 0' not in result.stderr and not (
-                flags and 'load of never-written RAM' in result.stderr and 'memcpy+' in result.stderr):
+        if result.returncode or 'halted with status 0' not in result.stderr or 'never-written' in result.stderr:
             raise RuntimeError('unexpected resize probe result')
 
 
