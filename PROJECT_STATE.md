@@ -47,3 +47,4 @@ Next target is compiler output for R_DrawSpan and R_DrawColumn. Use the fixed re
 
 `-O0` reproduces the original image. Address folding and branch cleanup reduce the fixed replay to 9.27 M and 9.11 M cycles/frame with identical hashes. Combine `--profile` with `--bench-after 24` to sample only the timed interval.
 Private stack copy forwarding and dead code elimination reached 6.41 M cycles/frame. Interference coloring reached 5.55 M. Optimized and original C tests pass RTL.
+Constant folding, cheaper arithmetic, byte/branch peepholes and common expressions reduced the same interval to 4.44 M cycles/frame. All variants matched 44 baseline hashes.

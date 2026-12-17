@@ -3,7 +3,8 @@ from collections import Counter, defaultdict
 import re
 from isa import Program
 
-LEVELS = ('none', 'address', 'branch', 'forward', 'allocate')
+LEVELS = ('none', 'address', 'branch', 'forward', 'allocate',
+          'fold', 'strength', 'peephole', 'cse')
 INVERT = {'BEQ': 'BNE', 'BNE': 'BEQ'}
 STORES = {'STORE', 'SB', 'SH'}
 LOADS = {'LOAD', 'LB', 'LBU', 'LH', 'LHU'}
@@ -30,8 +31,14 @@ class Buffer(Program):
         if out.opt >= 3:
             code = promote(code, fn, lines, scratch)
             code = eliminate(forward(code))
+            if out.opt >= 5:
+                code = eliminate(forward(simplify(code, out.opt)))
             if out.opt >= 4:
                 code = eliminate(forward(allocate(code)))
+            if out.opt >= 7:
+                code = eliminate(forward(peephole(code)))
+            if out.opt >= 8:
+                code = eliminate(forward(common(code)))
             code = lower_slots(code)
         for op, d, a, b, k in code:
             # wide.shift uses local labels based on the current instruction count.
@@ -223,3 +230,105 @@ def allocate(code):
         if free:
             colors[v] = max(free, key=lambda r: moves[v][r])
     return [(op,colors.get(d,d),colors.get(a,a),b,k) for op,d,a,b,k in code]
+
+
+def signed(n):
+    return (n + 0x80000000) % 0x100000000 - 0x80000000
+
+
+# Only total operations. Leave division and memory faults observable.
+FOLD = {
+    'ADD': lambda x,y: x+y, 'SUB': lambda x,y: x-y, 'MUL': lambda x,y: x*y,
+    'AND': lambda x,y: x&y, 'OR': lambda x,y: x|y, 'XOR': lambda x,y: x^y,
+    'SHL': lambda x,y: x << (y&31), 'SAR': lambda x,y: x >> (y&31),
+    'SHR': lambda x,y: (x & 0xffffffff) >> (y&31),
+    'SLT': lambda x,y: int(x < y), 'SLTU': lambda x,y: int((x&0xffffffff) < (y&0xffffffff)),
+    'MULH': lambda x,y: (x*y) >> 32,
+}
+
+
+def simplify(code, level):
+    constants = {0:0}
+    result = []
+    for op,d,a,b,k in code:
+        if op in CUT:
+            constants = {0:0}
+        elif op not in STORES:
+            x, y = constants.get(a), constants.get(b)
+            value = None
+            if op == 'LI':
+                value = k
+            elif op == 'LUI':
+                value = signed(k << 12)
+            elif op == 'MOV':
+                value = x
+            elif op == 'ADDI' and x is not None:
+                value = signed(x+k)
+            elif op in FOLD and x is not None and y is not None:
+                value = signed(FOLD[op](x,y))
+            elif level >= 6:
+                if op in ('ADD','MUL','AND','OR','XOR') and x is not None:
+                    a,b,x,y = b,a,y,x
+                if op == 'SUB' and y is not None:
+                    op,y = 'ADD',-y
+                    if not -524288 <= y < 524288:
+                        op,y = 'SUB',-y
+                if op in ('ADD','XOR','OR','SHL','SHR','SAR') and y == 0 or (
+                        (op == 'MUL' and y == 1) or (op == 'AND' and y == -1)):
+                    op,b = 'MOV',0
+                elif op == 'ADD' and y is not None and -524288 <= y < 524288:
+                    op,b,k = 'ADDI',0,y
+                elif op == 'MUL' and y == 2:
+                    op,b = 'ADD',a
+                elif op in ('MUL','AND') and y == 0:
+                    value = 0
+            if value is not None and d < 8 and -524288 <= value < 524288:
+                op,a,b,k = 'LI',0,0,value
+            constants[d] = value
+        result.append((op,d,a,b,k))
+    return result
+
+
+def peephole(code):
+    result = []
+    widths = {}
+    shifted = 32
+    for (op,d,a,b,k), live in zip(code, liveness(code)):
+        if op in INVERT and a == 0 and d not in live and result:
+            prev, dest, x, y, _ = result[-1]
+            if dest == d and (prev == 'XOR' or (prev == 'SLTU' and x == 0)):
+                result.pop()
+                d,a = y,x
+        if op == 'SHR' and d == a and len(result) >= 2:
+            shift, load = result[-1], result[-2]
+            if (shift == ('SHL',d,d,b,0) and load[:2] == ('LI',b)
+                    and d != b and 0 < load[4] < 32 and shifted <= 32-load[4]):
+                result.pop()
+                widths[d] = shifted
+                continue
+        if op in CUT:
+            widths.clear()
+        elif op not in STORES:
+            shifted = widths.get(a,32)
+            widths[d] = {'LBU':8,'LHU':16,'SLT':1,'SLTU':1}.get(op,32)
+        result.append((op,d,a,b,k))
+    return result
+
+
+def common(code):
+    """Reuse pure expressions only while the result and operands survive."""
+    result, available = [], {}
+    for ins in code:
+        op,d,a,b,k = ins
+        if op in CUT:
+            available.clear()
+        elif op not in STORES:
+            key = (op,a,b,k)
+            if key in available:
+                ins = ('MOV',d,available[key],0,0)
+            available = {expr:r for expr,r in available.items()
+                         if r != d and d not in expr[1:3]}
+            if (op in FOLD or op in ('LI','LUI','ADDI','ADDR')) and d not in (a,b):
+                available[key] = d
+        result.append(ins)
+    return result
