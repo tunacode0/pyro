@@ -5,6 +5,7 @@ import re
 import subprocess
 from isa import Program
 import wide
+from opt import Buffer, LEVELS
 from word_memory import emit_memory
 from layout import Layout, split, align, fpbits
 
@@ -46,6 +47,9 @@ def locations(params, fixed):
 class Function:
     """Keep SSA temporaries in stack slots so calls can clobber R1..R5."""
     def __init__(self, p, name, params, lines, layout):
+        out = p
+        if getattr(out, 'opt', 0):
+            p = Buffer()
         self.layout = layout
         self.p, self.name = p, name
         self.emit = p.emit
@@ -93,7 +97,7 @@ class Function:
                           imm=self.slots[param]+4*word)
         self.current = str(len(params))  # implicit unnamed entry block
         for line in lines:
-            if ' = phi ' in line:
+            if ' = phi ' in line or (p is not out and ' = alloca ' in line):
                 continue
             if line.endswith(':'):
                 self.current = line[:-1]
@@ -116,6 +120,9 @@ class Function:
                     self.emit('STORE', 1, SP, imm=self.slots[dest]+w*4)
             p.jump('JMP', f'{name}:{target}')
 
+        if p is not out:
+            p.finish(out, self)
+
     def edge(self, target):
         if (self.current, target) in self.edges:
             return f'{self.name}:{self.current}>{target}'
@@ -135,6 +142,9 @@ class Function:
             if terms or not base.startswith('@'):
                 raise ValueError(val)
             self.p.address(reg, base[1:], off)
+            return
+        if isinstance(self.p, Buffer) and val in self.objects:
+            self.emit('ADDI', reg, SP, imm=self.objects[val])
             return
         if val.startswith('@'):
             self.p.address(reg, val[1:])
@@ -351,8 +361,9 @@ MAP = {name: int(value,16) for name,value in re.findall(
     r'#define PYRO_(\w+)\s+(0x[0-9a-f]+)u', (HERE/'include/pyro_platform.h').read_text())}
 
 
-def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), defines=()):
+def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), defines=(), opt=0):
     p = Program()
+    p.opt = opt
     p.const(SP, MAP['STACK_TOP'] if full else 65536)
     p.jump('CALL', 'main')
     p.emit('HALT', 1)
@@ -443,11 +454,12 @@ def compile_units(p, sources, includes, defines=()):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('sources', nargs='+')
+    parser.add_argument('-O', type=int, choices=range(len(LEVELS)), default=0)
     parser.add_argument('--full', action='store_true')
     parser.add_argument('-I', action='append', default=[])
     parser.add_argument('-o', type=Path, required=True)
     options = parser.parse_args()
     try:
-        compile_c(options.sources, options.I, options.full).save(options.o)
+        compile_c(options.sources, options.I, options.full, opt=options.O).save(options.o)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, exc.stderr)

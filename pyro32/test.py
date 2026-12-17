@@ -2,7 +2,7 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 from isa import Program
-from cc import compile_c
+from cc import compile_c, LEVELS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -105,6 +105,8 @@ with TemporaryDirectory() as directory:
     instructions()
     tests = ROOT/'pyro32/tests'
     doom = ROOT/'external/doomgeneric/doomgeneric'
+    for level in range(len(LEVELS)):
+        simulate(compile_c([tests/'opt.c'], opt=level), 42)
     for case in ('phi_align', 'volatile', 'literal'):
         simulate(compile_c([tests/(case+'.c')]), 42)
     simulate(compile_c([tests/'math.c']), -370010)

@@ -42,3 +42,7 @@ The matrix times E1M1 frames 25–44 with 100 virtual ms per frame plus guest sl
 The real-time SDL window measured **16.95 FPS, 9,771,667 cycles/frame** over frames 101–150. Real-time game ticks depend on host speed. Input was scripted. Longer play and other levels remain unverified.
 
 Next target is compiler output for R_DrawSpan and R_DrawColumn. Use the fixed replay to check guest cycle counts and pixels before accepting speedups.
+
+## Compiler optimization in progress
+
+`-O0` reproduces the original image. Address folding and branch cleanup reduce the fixed replay to 9.27 M and 9.11 M cycles/frame with identical hashes. Combine `--profile` with `--bench-after 24` to sample only the timed interval.

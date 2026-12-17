@@ -2,7 +2,7 @@
 import argparse
 import re
 from pathlib import Path
-from cc import compile_c, HERE, MAP
+from cc import compile_c, HERE, MAP, LEVELS
 
 DOOM = HERE.parent/'external/doomgeneric/doomgeneric'
 
@@ -40,8 +40,8 @@ def emit_expand(p):
     e('JR', a=7)
 
 
-def compile_engine(units, memory='word', video='indexed'):
-    p = compile_c([*units, HERE/'guest.c'], [DOOM], full=True, words=MEMORY[memory], defines=VIDEO[video])
+def compile_engine(units, memory='word', video='indexed', opt=0):
+    p = compile_c([*units, HERE/'guest.c'], [DOOM], full=True, words=MEMORY[memory], defines=VIDEO[video], opt=opt)
     if video == 'indexed':
         emit_expand(p)
     if len(p.words)*4 > MAP['ROM_SIZE']:
@@ -49,9 +49,9 @@ def compile_engine(units, memory='word', video='indexed'):
     return p
 
 
-def build(out, memory='word', video='indexed'):
+def build(out, memory='word', video='indexed', opt=0):
     units = sources()
-    p = compile_engine(units, memory, video)
+    p = compile_engine(units, memory, video, opt)
     p.link()
     if not (len(p.data) <= MAP['HEAP_BASE'] < MAP['HEAP_END'] <
             MAP['STACK_TOP'] == MAP['FB_BASE'] <= MAP['RAM_SIZE']-640*400*4):
@@ -70,7 +70,8 @@ def build(out, memory='word', video='indexed'):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-o',type=Path,default=HERE.parent/'build/doom.hex')
+    parser.add_argument('-O', type=int, choices=range(len(LEVELS)), default=0)
     parser.add_argument('--memory', choices=MEMORY, default='word')
     parser.add_argument('--video', choices=VIDEO, default='indexed')
     args = parser.parse_args()
-    build(args.o, args.memory, args.video)
+    build(args.o, args.memory, args.video, args.O)

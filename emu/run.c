@@ -298,7 +298,7 @@ int main(int argc, char **argv)
                 budget = max_cycles - m.cycles;
         }
         s = debug ? pyro_debug_run(&dbg, &m, budget) : pyro_run(&m, budget);
-        if (profile)
+        if (profile && p.frames >= warmup)
             pyro_debug_sample(&dbg, m.pc);
         if (p.titles != titles) {
             titles = p.titles;
