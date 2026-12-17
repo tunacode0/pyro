@@ -3,12 +3,14 @@
 #include "frontend.h"
 
 #include <SDL3/SDL.h>
+#include <stdlib.h>
 
 struct frontend {
     pyro_platform *p;
     SDL_Window *window;
     SDL_Renderer *renderer;
     SDL_Texture *texture;
+    unsigned width;
     uint8_t down[256];          /* Doom keys currently held, released on focus loss */
 };
 
@@ -58,14 +60,6 @@ frontend *frontend_open(pyro_platform *p, int scale)
     }
     SDL_SetRenderLogicalPresentation(f.renderer, PYRO_FB_WIDTH, PYRO_FB_HEIGHT,
                                      SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    f.texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_XRGB8888,
-                                  SDL_TEXTUREACCESS_STREAMING, PYRO_FB_WIDTH, PYRO_FB_HEIGHT);
-    if (!f.texture) {
-        fprintf(stderr, "pyro32-sdl: texture: %s\n", SDL_GetError());
-        frontend_close(&f);
-        return NULL;
-    }
-    SDL_SetTextureScaleMode(f.texture, SDL_SCALEMODE_NEAREST);
     SDL_SetRenderDrawColor(f.renderer, 0, 0, 0, 255);
     SDL_RenderClear(f.renderer);
     SDL_RenderPresent(f.renderer);
@@ -74,10 +68,24 @@ frontend *frontend_open(pyro_platform *p, int scale)
 
 void frontend_present(frontend *f, const uint8_t *xrgb)
 {
-    SDL_UpdateTexture(f->texture, NULL, xrgb, PYRO_FB_PITCH);
-    SDL_RenderClear(f->renderer);
-    SDL_RenderTexture(f->renderer, f->texture, NULL, NULL);
-    SDL_RenderPresent(f->renderer);
+    if (!f->texture || f->width != f->p->width) {
+        SDL_Texture *t = SDL_CreateTexture(f->renderer, SDL_PIXELFORMAT_XRGB8888,
+                                           SDL_TEXTUREACCESS_STREAMING, f->p->width, f->p->height);
+        if (!t || !SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST)) {
+            fprintf(stderr, "SDL texture: %s\n", SDL_GetError());
+            exit(2);
+        }
+        if (f->texture) SDL_DestroyTexture(f->texture);
+        f->texture = t;
+        f->width = f->p->width;
+    }
+    if (!SDL_UpdateTexture(f->texture, NULL, xrgb, 4*f->width) ||
+        !SDL_RenderClear(f->renderer) ||
+        !SDL_RenderTexture(f->renderer, f->texture, NULL, NULL) ||
+        !SDL_RenderPresent(f->renderer)) {
+        fprintf(stderr, "SDL present: %s\n", SDL_GetError());
+        exit(2);
+    }
 }
 
 void frontend_title(frontend *f, const char *title)

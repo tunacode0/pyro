@@ -31,6 +31,7 @@ static const char usage[] =
     "  --console FILE       also copy guest console output to FILE\n"
     "  --map FILE           symbols for reports (default: image.map if present)\n"
     "  --debug              shadow call stack, stack-region and null-page checks (slower)\n"
+    "  --watch NAME         log a 32-bit data symbol at each present (repeatable)\n"
     "  --profile            sample the PC and print the hottest functions at exit\n"
     "  --strict-uninit      stop at the first load of never-written RAM\n"
     "  --scale N            window scale (pyro32-sdl, default 2)\n";
@@ -90,27 +91,27 @@ static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
     fwrite(tail, 1, 4, f);
 }
 
-static int write_png(const char *path, const uint8_t *xrgb)
+static int write_png(const char *path, const uint8_t *xrgb, int width, int height)
 {
-    const uLong row = 1 + PYRO_FB_WIDTH * 3, raw_len = row * PYRO_FB_HEIGHT;
+    const uLong row = 1 + width * 3, raw_len = row * height;
     uint8_t *raw = malloc(raw_len);
     uLongf z_len = compressBound(raw_len);
     uint8_t *z = malloc(z_len);
     FILE *f = raw && z ? fopen(path, "wb") : NULL;
     int ok = f != NULL;
     if (ok) {
-        for (int y = 0; y < PYRO_FB_HEIGHT; y++) {
+        for (int y = 0; y < height; y++) {
             uint8_t *out = raw + y * row;
             *out++ = 0; /* filter: none */
-            for (int x = 0; x < PYRO_FB_WIDTH; x++, out += 3) {
-                const uint8_t *px = xrgb + y * PYRO_FB_PITCH + x * 4; /* B G R X */
+            for (int x = 0; x < width; x++, out += 3) {
+                const uint8_t *px = xrgb + y * (4 * width) + x * 4; /* B G R X */
                 out[0] = px[2], out[1] = px[1], out[2] = px[0];
             }
         }
         ok = compress2(z, &z_len, raw, raw_len, 6) == Z_OK;
     }
     if (ok) {
-        static const uint8_t ihdr[13] = {0, 0, 640 >> 8, 640 & 255, 0, 0, 400 >> 8, 400 & 255,
+        const uint8_t ihdr[13] = {0, 0, width >> 8, width & 255, 0, 0, height >> 8, height & 255,
                                          8, 2, 0, 0, 0};
         fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
         chunk(f, "IHDR", ihdr, 13);
@@ -151,6 +152,9 @@ int main(int argc, char **argv)
     uint64_t frame_ms = 0, warmup = 0, first_cycle = 0;
     double first_time = 0;
     int realtime = frontend_realtime_default, hash = 0, debug = 0, profile = 0, strict = 0;
+    const char *watch[16];
+    uint32_t addr[16];
+    unsigned nw = 0;
     key_event keys[256];
     frame_dump dumps[64];
     size_t nkeys = 0, ndumps = 0;
@@ -165,6 +169,10 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--realtime")) realtime = 1;
         else if (!strcmp(o, "--frame-hash")) hash = 1;
         else if (!strcmp(o, "--debug")) debug = 1;
+        else if (!strcmp(o, "--watch") && v) {
+            if (nw == 16) return bad_usage("too many watches");
+            watch[nw++] = argv[++i];
+        }
         else if (!strcmp(o, "--profile")) profile = 1;
         else if (!strcmp(o, "--strict-uninit")) strict = 1;
         else if (!strcmp(o, "--frame-ms") && v) {
@@ -246,6 +254,13 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s: cannot read symbols\n", prog);
         return 2;
     }
+    for (unsigned i = 0; i < nw; ++i) {
+        size_t j = 0;
+        while (j < dbg.ndata && strcmp(watch[i], dbg.data[j].name)) ++j;
+        if (j == dbg.ndata || dbg.data[j].addr > ram-4)
+            return bad_usage("--watch needs a data symbol in the image map");
+        addr[i] = dbg.data[j].addr;
+    }
     if (pyro_platform_init(&p, &m, data_dir, iwad)) {
         fprintf(stderr, "%s: %s\n", prog, p.error);
         return 2;
@@ -291,11 +306,16 @@ int main(int argc, char **argv)
         }
         if (s == PYRO_STOPPED && !dbg.error[0]) {
             const uint8_t *fb = m.ram + p.frame_addr;
+            for (unsigned i = 0; i < nw; ++i) {
+                const uint8_t *b = m.ram + addr[i];
+                uint32_t word = b[0] | b[1]<<8 | b[2]<<16 | (uint32_t)b[3]<<24;
+                fprintf(stderr,"watch %llu %s %u\n",(unsigned long long)p.frames,watch[i],word);
+            }
             if (hash)
                 fprintf(stderr, "frame %llu %016llx\n", (unsigned long long)p.frames,
-                        (unsigned long long)fnv1a(fb, PYRO_FB_BYTES));
+                        (unsigned long long)fnv1a(fb, p.width*p.height*4));
             for (size_t d = 0; d < ndumps; d++)
-                if (dumps[d].frame == p.frames && write_png(dumps[d].path, fb))
+                if (dumps[d].frame == p.frames && write_png(dumps[d].path, fb, p.width, p.height))
                     fprintf(stderr, "%s: cannot write %s\n", prog, dumps[d].path);
             inject(&p, keys, nkeys, p.frames);
             frontend_present(fe, fb);

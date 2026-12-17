@@ -190,22 +190,52 @@ def main():
               r.stdout[-300:] + r.stderr[-300:])
         iwad = Path(os.environ.get('PYRO_IWAD', ROOT/'offline/iwads/doom1.wad'))
         if iwad.is_file():
-            # Title, then Enter x4 (menu, new game, episode, skill), then F2, slot, "pyro", Enter.
-            script = [f'{f}:enter' for f in (3, 5, 7, 9)] + ['16:f2', '18:enter']
-            script += [f'{20 + i}:{c}' for i, c in enumerate('pyro')] + ['24:enter']
+            start = [f'{f}:enter' for f in (3, 5, 7, 9)]
+            walk = start + ['25:+up', '29:-up']
+            play = walk + ['30:+fire', '34:-fire', '36:f2', '38:enter',
+                           '40:p', '41:y', '42:r', '43:o', '44:enter', '55:f3', '57:enter']
             saves = work/'doom-play'
-            r = run([emu, '--iwad', iwad, '--data-dir', saves, '--max-frames', '26', '--frame-hash',
-                     *[a for k in script for a in ('--key', k)], engine], timeout=3600)
+
+            def replay(keys, count, folder, runner=emu, extra=()):
+                return run([runner, '--virtual', '--frame-ms', '100', '--iwad', iwad,
+                            '--data-dir', folder, '--max-frames', count, '--frame-hash',
+                            '--max-cycles', '12000000000', *extra,
+                            *[a for k in keys for a in ('--key', k)], engine],
+                           env=dict(os.environ, SDL_VIDEO_DRIVER='dummy'), timeout=300)
+
+            watches = [a for n in ('gameepisode', 'gamemap', 'usergame', 'leveltime')
+                       for a in ('--watch', n)]
+            title = work/'title.png'
+            r = replay(play, 80, saves, extra=['--debug', '--dump-frame', f'1:{title}', *watches])
             frames = hashes(r.stderr)
-            check('engine: presents 26 frames with scripted keys', r.returncode == 0 and
-                  len(frames) == 26, r.stdout[-300:] + r.stderr[-900:])
+            state = {(int(f), n): int(v) for f, n, v in
+                     re.findall(r'^watch (\d+) (\w+) (\d+)$', r.stderr, re.M)}
+            check('engine: 80 frames with stack and null checks', r.returncode == 0 and
+                  len(frames) == 80, r.stdout[-300:] + r.stderr[-900:])
             if hashlib.sha256(iwad.read_bytes()).hexdigest().startswith('1d7d43be501e67d9'):
-                check('engine: shareware title frame matches its golden hash',
-                      frames[:1] == ['7a1cfa395596e375'], frames[:1])
-            check('engine: gameplay frames differ from the title', len(set(frames[12:])) > 1)
+                golden = {(640, 400): '7a1cfa395596e375', (320, 200): 'd648c520c080b7f2'}
+                size = png_pixels(title)[:2] if title.exists() else None
+                check('engine: shareware title size and golden hash',
+                      size in golden and frames[:1] == [golden[size]], (size, frames[:1]))
+            check('engine: started E1M1', all(state.get((25, n)) == 1
+                  for n in ('gameepisode', 'gamemap', 'usergame')))
+            still = hashes(replay(start, 29, work/'still').stderr)
+            check('engine: walking changes the view', len(still) == 29 and
+                  still[:25] == frames[:25] and still[28:] != frames[28:29])
+            if not sdl.returncode:
+                control = replay(walk, 34, work/'walk', EMU/'pyro32-sdl')
+                moving = hashes(control.stderr)
+                check('engine: SDL reproduces movement until the fire key changes the view',
+                      control.returncode == 0 and len(moving) == 34 and
+                      moving[:30] == frames[:30] and moving[30:] != frames[30:34],
+                      control.stderr[-300:])
             save = saves/'.savegame/doomsav0.dsg'
-            check('engine: in-game save written through storage',
-                  save.is_file() and save.read_bytes()[:4] == b'PYRO', sorted(saves.rglob('*')))
+            data = save.read_bytes() if save.is_file() else b''
+            check('engine: saved slot 0 through storage',
+                  data.startswith(b'PYRO') and data.endswith(b'\x1d'), len(data))
+            before, restored, later = [state.get((f, 'leveltime'), 0) for f in (57, 58, 80)]
+            check('engine: F3 restores an earlier level time and play resumes',
+                  before > restored > 0 and later > restored, (before, restored, later))
         else:
             print('skip engine gameplay: no IWAD (set PYRO_IWAD)')
 

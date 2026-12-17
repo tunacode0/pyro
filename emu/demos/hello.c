@@ -3,8 +3,7 @@
 #include <pyro_platform.h>
 
 int main(void) {
-    const char *title = "hello"; // cc.py cannot pass (unsigned)"literal" directly
-    pyro_write(PYRO_TITLE, (unsigned)title);
+    pyro_write(PYRO_TITLE, (unsigned)"hello");
     printf("Hello from Pyro-32: %d + %d = %d\n", 40, 2, 40 + 2);
     return 0;
 }

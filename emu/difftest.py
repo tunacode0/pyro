@@ -283,6 +283,9 @@ def main():
                 ('c_calls', compile_c([tests/'calls.c']), {'expect': 873}),
                 ('c_box', compile_c([tests/'box.c', doom/'m_bbox.c'], [doom]), {'expect': 42}),
                 ('c_link', compile_c([tests/'link.c', tests/'link_other.c']), {'expect': 42}),
+                ('c_phi', compile_c([tests/'phi_align.c']), {'expect': 42}),
+                ('c_volatile', compile_c([tests/'volatile.c']), {'expect': 42}),
+                ('c_literal', compile_c([tests/'literal.c']), {'expect': 42}),
                 ('c_abi', compile_c([tests/'abi.c']), {'expect': 42}),
                 ('alu_matrix', alu_matrix(), {}), ('immediates', immediates(), {}),
                 ('memory', memory(), {}), ('control', control(), {'expect': 2115})]

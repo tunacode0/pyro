@@ -19,8 +19,7 @@ with TemporaryDirectory() as tmp:
              '5000000','image.hex'], cwd=work, check=True)
         run(['vvp','sim','+expect=2a',f'+words={len(image.words)}',
              f'+data={(len(image.data)+3)//4}'], cwd=work, check=True)
-    from build_engine import build
-    from survey import DOOM
+    from build_engine import build, DOOM
     run(['clang','-O2','-Wall','-Werror','emu/platform_test.c','emu/pyro32.c',
          '-o',work/'bus'], cwd=root, check=True)
     compile_c([HERE/'guest.c', HERE/'tests/guest_probe.c'], [DOOM],

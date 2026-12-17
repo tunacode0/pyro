@@ -16,7 +16,21 @@ void DG_Init(void) {
     DG_ScreenBuffer = (pixel_t *)PYRO_FB_BASE;
 }
 
-void DG_DrawFrame(void) { pyro_write(PYRO_PRESENT, PYRO_FB_BASE); }
+#ifdef CMAP256
+#include "i_video.h"
+void pyro_expand(unsigned char *pixels, const struct color *palette);
+#endif
+
+void DG_DrawFrame(void) {
+#ifdef CMAP256
+    pyro_expand(DG_ScreenBuffer, colors);
+#endif
+#if DOOMGENERIC_RESX == 320 && DOOMGENERIC_RESY == 200
+    pyro_write(PYRO_PRESENT_320, PYRO_FB_BASE);
+#else
+    pyro_write(PYRO_PRESENT, PYRO_FB_BASE);
+#endif
+}
 void DG_SleepMs(uint32_t ms) { pyro_write(PYRO_SLEEP,ms); }
 uint32_t DG_GetTicksMs(void) { return pyro_read(PYRO_TICKS); }
 void DG_SetWindowTitle(const char *s) { pyro_write(PYRO_TITLE,(unsigned)s); }

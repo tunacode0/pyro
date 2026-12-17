@@ -3,9 +3,15 @@
 #   make test       device tests, native demos, RTL differential test
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Wpedantic
 CORE = pyro32.c pyro32.h
-PLATFORM = run.c platform.c debug.c $(CORE) platform.h debug.h frontend.h
+PLATFORM = run.c platform.c debug.c $(CORE) platform.h debug.h frontend.h ../pyro32/include/pyro_platform.h
+SDL_CACHE = $(CURDIR)/../offline/tools/sdl3
+ifneq ($(wildcard ../offline/tools/sdl3/lib/libSDL3.0.dylib),)
+SDL_CFLAGS = -I"$(SDL_CACHE)/include"
+SDL_LIBS = "$(SDL_CACHE)/lib/libSDL3.0.dylib" -Wl,-headerpad_max_install_names
+else
 SDL_CFLAGS ?= $(shell pkg-config --cflags sdl3 2>/dev/null || echo -I/opt/homebrew/include)
 SDL_LIBS ?= $(shell pkg-config --libs sdl3 2>/dev/null || echo -L/opt/homebrew/lib -lSDL3)
+endif
 
 all: pyro32emu pyro32-run pyro32-sdl
 
@@ -17,8 +23,12 @@ pyro32-run: frontend_headless.c $(PLATFORM)
 
 pyro32-sdl: frontend_sdl.c $(PLATFORM)
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ run.c platform.c debug.c pyro32.c frontend_sdl.c $(SDL_LIBS) -lz
+ifneq ($(wildcard ../offline/tools/sdl3/lib/libSDL3.0.dylib),)
+	install_name_tool -change "$$(otool -D "$(SDL_CACHE)/lib/libSDL3.0.dylib" | tail -1)" "$(SDL_CACHE)/lib/libSDL3.0.dylib" $@
+	codesign --force --sign - $@
+endif
 
-platform_devices_test: platform_devices_test.c platform.c platform.h $(CORE)
+platform_devices_test: platform_devices_test.c platform.c platform.h ../pyro32/include/pyro_platform.h $(CORE)
 	$(CC) $(CFLAGS) -o $@ platform_devices_test.c platform.c pyro32.c
 
 test:

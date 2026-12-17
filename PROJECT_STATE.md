@@ -1,39 +1,44 @@
 # Pyro-32 → DoomGeneric
 
-**80/80 upstream engine units compile. The native guest image links with zero unresolved symbols.** Tested through the first IWAD open request. No WAD, game frame or interactive frontend was tested. CPU RTL and the 34-opcode ISA are unchanged. Git tag `pyro16-original` preserves Pyro-16. Claude's emulator commit `f532cdf` is merged.
+**Native shareware Doom runs in the Pyro-32 emulator with SDL3.** Platform branch `70999da` merged into main. CPU RTL and the 34-instruction ISA are unchanged. Tag `pyro16-original` preserves Pyro-16.
 
-## Offline development
+All 80 unmodified DoomGeneric engine units at `e257a095` compile independently. Clang 21 supplies freestanding ILP32 LLVM IR at -O0. The Pyro backend links the engine, runtime and guest adapter into 988,724 code bytes and 408,036 static bytes with zero unresolved symbols. Keep the ignored [offline cache](OFFLINE_SETUP.md) alongside the checkout.
 
-See [OFFLINE_SETUP.md](OFFLINE_SETUP.md). Preserve the ignored `offline/` folder alongside this checkout. `scripts/offline.sh test` passed with macOS process networking denied in both the original and a clean restore. Cached Apple Clang 21, Python 3.9.6, Icarus 13 and SDL3 3.4.14 worked. Path-normalized offline builds produced identical images (989,172 code bytes, 408,084 static bytes) and symbol maps. The local shareware IWAD is separate from the boot fixture. No CPU or compiler implementation changes.
-
-## Reproduce
-
-The ignored checkout is `external/doomgeneric` from https://github.com/ozkl/doomgeneric at `e257a09527062bfb986b6e5e0780839b6cbd5b71`. Use Python 3.14, Clang 21 and Icarus from the repository root.
+## Run from the repository root
 
 ```sh
-python3 pyro32/build_engine.py
-python3 pyro32/survey.py
-sh pyro32/test16.sh
-python3 pyro32/test.py
-python3 emu/difftest.py
-python3 pyro32/full_test.py
+scripts/offline.sh run make -B -C emu all
+scripts/offline.sh run python3 pyro32/build_engine.py
+emu/pyro32-sdl --iwad offline/iwads/doom1.wad --data-dir build/doom-data build/doom.hex
 ```
 
-The original non-normalized build writes ignored `build/doom.hex` (989,172 code bytes), `doom.data.hex` (408,180 static bytes including BSS) and `doom.map`. The engine list is Makefile SRC_DOOM excluding X11. Clang stops at freestanding -O0 LLVM IR using wasm32 for ILP32 layout. The Pyro backend emits native instructions. Text IR syntax remains compiler-version sensitive.
+Enter opens the menu. Use arrows to move, Ctrl to fire, Space to use, F2 to save and F3 to load. Saves live under `build/doom-data/.savegame/`.
 
-## Link closure from 5adfb13
+## Verification
 
-- 29 runtime symbols — allocator and strings (malloc, free, calloc, realloc, strdup), conversions (atof, sscanf), formatting (printf, fprintf, vfprintf, snprintf, vsnprintf, putchar, puts), streams (stdout, stderr, fopen, fclose, fflush, fread, fwrite, fseek, ftell), filesystem (mkdir, remove, rename), errno, exit and system. The runtime covers engine formats and decimal config values. There is no shell, so system reports unavailable.
-- Seven integer-implemented float helpers — __divsf3, __fixsfsi, __floatsisf, __ltdf2, __mulsf3, __subsf3 and __truncdfsf2. Verified with 50,000 host vectors and native C tests. Software integer division is unchanged.
-- Seven guest platform entries — main and the six DG hooks in `pyro32/guest.c`. See [the shared ABI](docs/PLATFORM_SPEC.md) for host integration.
+- Reproduced the misaligned `G_BuildTiccmd` store at cycle 79,289,106. Aligned phi scratch to eight bytes and included padding in the frame. Added scalar volatile access and literal address casts in call arguments.
+- `scripts/offline.sh test` passed with networking denied. Includes legacy benches, compiler and RTL cases, 50,000 float comparisons, full-memory boot and 448/448 emulator–RTL matches over 203,467 cycles. Native memcpy/memset passed 224 length and alignment cases on both models.
+- RTL boots to console MMIO. The emulator verified the title, E1M1 movement and fire against control replays, and a 25,350-byte save. F3 restored level time from 88 to 55, then play advanced to 95. A fresh process loaded the save and ran for 300 frames with stack, null and uninitialized-read checks enabled.
+- Default video uses CMAP256 and a backwards Pyro palette loop. All rendering remains native. SDL scales finished 320×200 pixels. Both [present registers](docs/PLATFORM_SPEC.md) work. All 44 hashes matched within each resolution. Frames 1, 25, 32, 40 and 44 matched the 640×400 baseline pixel for pixel after 2× scaling.
 
-## Verification and next work
+## Performance on Apple Silicon
 
-Compact mode retains the original 64 KiB fault tests. The four Pyro-16 benches print traces. Pyro-32 tests check the ISA, ABI and C harnesses including unmodified m_bbox, m_fixed, m_random, d_event, d_mode and m_argv. Differential tests compare emulator and RTL cycle traces for 445 programs.
+```sh
+scripts/offline.sh run python3 emu/bench.py --matrix
+scripts/offline.sh run python3 emu/bench.py --sdl --realtime build/doom.hex
+```
 
-Full mode tests verify data relocations, zero initialization above 64 KiB, stack and heap bounds, 6 MiB allocation, reuse, parsing and formatting. RTL boots the engine to console MMIO. The strict emulator reaches the doom1.wad open request with test callbacks. A separate probe exercises all nine storage commands and the DG hooks. Claude's next step is to map real host devices according to the spec. The standalone emulator stops at unmapped MMIO. Check packed accesses and stack usage on longer runs.
+The matrix times E1M1 frames 25–44 with 100 virtual ms per frame plus guest sleeps. FPS uses elapsed wall time. Cycles count guest instructions per frame.
 
-## Platform integration
-Merged platform 70999da. Reproduced misaligned G_BuildTiccmd STORE at 79,289,106 cycles. Aligned phi scratch and frame bounds to eight bytes. Added scalar volatile access and ptrtoint literal arguments. All three regression cases pass RTL. The fixed engine presents the expected shareware title.
+| Memory | Guest video | FPS | Cycles/frame |
+|---|---|---:|---:|
+| Byte loops | 640×400 | 2.240 | 79,041,019 |
+| Word memcpy | 640×400 | 3.873 | 46,240,768 |
+| Word memset | 640×400 | 2.238 | 78,768,952 |
+| Both | 640×400 | 3.887 | 45,968,701 |
+| Both | 320×200 upstream conversion | 7.023 | 25,268,901 |
+| Both | 320×200 Pyro palette loop | 16.083 | 10,776,916 |
 
-Native word memcpy/memset passed all source/destination byte lanes and lengths 0–13 on emulator and RTL. With 640×400 output, emu/bench.py measured 79.04 M cycles/frame for byte loops, 46.24 M for copy alone, 78.77 M for set alone and 45.97 M for both.
+The real-time SDL window measured **16.95 FPS, 9,771,667 cycles/frame** over frames 101–150. Real-time game ticks depend on host speed. Input was scripted. Longer play and other levels remain unverified.
+
+Next target is compiler output for R_DrawSpan and R_DrawColumn. Use the fixed replay to check guest cycle counts and pixels before accepting speedups.

@@ -1,18 +1,10 @@
 """Compile each upstream engine unit independently. Then check combined link readiness."""
 from collections import defaultdict
-from pathlib import Path
 import subprocess
 import re
-from cc import compile_c, compile_units, HERE
+from cc import compile_units
+from build_engine import compile_engine, sources, VIDEO
 from isa import Program
-
-DOOM = HERE.parent/'external/doomgeneric/doomgeneric'
-
-
-def sources():
-    make = (DOOM/'Makefile').read_text().replace('\\\n', ' ')
-    objects = re.search(r'^SRC_DOOM\s*=\s*(.*)$', make, re.M)[1].split()
-    return [DOOM/Path(obj).with_suffix('.c') for obj in objects if obj != 'doomgeneric_xlib.o']
 
 
 def survey():
@@ -20,7 +12,7 @@ def survey():
     groups = defaultdict(list)
     for path in units:
         try:
-            compile_units(Program(), [path], [])
+            compile_units(Program(), [path], [], VIDEO['indexed'])
             reason = 'compiled'
         except subprocess.CalledProcessError as exc:
             reason = next(s.split('error: ', 1)[1] for s in exc.stderr.splitlines() if 'error: ' in s)
@@ -34,7 +26,7 @@ def survey():
             print(len(names), reason, '|', ' '.join(names))
     if len(groups['compiled']) != len(units):
         raise SystemExit(1)
-    image = compile_c([*units, HERE/'guest.c'], [DOOM], full=True)
+    image = compile_engine(units)
     print(f'Combined code {4*len(image.words)} bytes, data {len(image.data)} bytes')
     missing = image.unresolved()
     if missing:

@@ -130,7 +130,7 @@ def main(temp, args):
     run(temp/'probe')
     if mode == 'check':
         return
-    run('make','-B','-C','emu','pyro32emu')
+    run('make','-B','-C','emu','all','platform_devices_test')
     shutil.copyfile('program.pyro', temp/'program.pyro')
     run('python3', ROOT/'assembler.py', cwd=temp)
     if (temp/'program.hex').read_bytes() != (ROOT/'program.hex').read_bytes():
@@ -140,6 +140,8 @@ def main(temp, args):
                    'pyro32/full_test.py','emu/difftest.py'):
         print('Running', script, flush=True)
         run('python3',script)
+    os.environ.update(PYRO_ENGINE='build/doom.hex', PYRO_IWAD='offline/iwads/doom1.wad')
+    run('python3','emu/platform_check.py')
     print('Offline build and regression suite passed')
 
 

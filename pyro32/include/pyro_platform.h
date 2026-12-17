@@ -13,6 +13,7 @@
 #define PYRO_KEY        0x0c
 #define PYRO_PRESENT    0x10
 #define PYRO_TITLE      0x14
+#define PYRO_PRESENT_320 0x18
 #define PYRO_STORAGE    0x100
 #define PYRO_CMD        0x100
 #define PYRO_PATH       0x104

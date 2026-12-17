@@ -100,6 +100,11 @@ static void test_present_title_errors(void)
         CHECK(signal_was(PYRO_DEVICE_REFUSE) && p.frames == 2);
     }
 
+    CHECK(p.width == 640 && p.height == 400);
+    wr(PYRO_PRESENT_320, PYRO_RAM_SIZE - 320*200*4);
+    CHECK(signal_was(PYRO_DEVICE_STOP) && p.width == 320 && p.height == 200);
+    wr(PYRO_PRESENT_320, PYRO_RAM_SIZE - 320*200*4 + 4);
+    CHECK(signal_was(PYRO_DEVICE_REFUSE) && p.frames == 3);
     wr(PYRO_TITLE, put_string(0x1000, "Pyro DOOM"));
     CHECK(signal_was(PYRO_DEVICE_OK) && !strcmp(p.title, "Pyro DOOM") && p.titles == 1);
     char long_title[300];

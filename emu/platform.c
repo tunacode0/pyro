@@ -297,10 +297,13 @@ static void write_reg(pyro_machine *m, void *ctx, uint32_t off, uint32_t v, unsi
         }
         return;
     case PYRO_PRESENT:
-        if (v % 4 || !guest_range(p, v, PYRO_FB_BYTES)) {
-            refuse(p, "PRESENT of framebuffer %08x, which is not 640x400x4 bytes inside RAM", v);
+    case PYRO_PRESENT_320:
+        if (v % 4 || !guest_range(p, v, off == PYRO_PRESENT ? PYRO_FB_BYTES : 320*200*4)) {
+            refuse(p, "PRESENT of invalid framebuffer %08x", v);
             return;
         }
+        p->width = off == PYRO_PRESENT ? PYRO_FB_WIDTH : 320;
+        p->height = off == PYRO_PRESENT ? PYRO_FB_HEIGHT : 200;
         p->frame_addr = v;
         p->frames++;
         if (p->stop_on_present)

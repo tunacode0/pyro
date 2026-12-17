@@ -35,6 +35,7 @@ typedef struct {
     uint64_t keys_dropped;
 
     uint64_t frames;          /* PRESENT writes so far */
+    unsigned width, height;     /* last PRESENT dimensions */
     uint32_t frame_addr;      /* guest address of the last presented frame */
     int stop_on_present;      /* end pyro_run() with PYRO_STOPPED at each frame */
     char title[256];

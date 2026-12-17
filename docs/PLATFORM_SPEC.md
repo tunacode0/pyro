@@ -41,6 +41,9 @@ void DG_SetWindowTitle(const char *title);
 | 0x0c | R | Pop one event. Empty returns 0. Bit 31 valid, bit 8 pressed, low byte Doom key code |
 | 0x10 | W | Present framebuffer address 0x00f00000. DG_Init redirects DG_ScreenBuffer here. 640×400, 2560 bytes/row, 0x00RRGGBB |
 | 0x14 | W | Guest pointer to NUL-terminated title, copy during callback |
+| 0x18 | W | Present a 320×200 framebuffer at the supplied RAM address, 1280 bytes/row, 0x00RRGGBB |
+
+Both present registers take an aligned address. The engine uses 0x00f00000. Pyro converts indexed pixels with the current palette before presenting. SDL only scales the finished image with nearest-neighbor sampling.
 
 ## Storage
 

@@ -15,13 +15,13 @@ For individual builds after verification, use
 
 ```sh
 scripts/offline.sh run python3 pyro32/build_engine.py
-scripts/offline.sh run make -B -C emu pyro32emu
+scripts/offline.sh run make -B -C emu all
 mkdir -p build
 scripts/offline.sh sdl build/sdl-probe scripts/sdl_probe.c
 scripts/offline.sh run build/sdl-probe
 ```
 
-Replace the probe source with future SDL3 C sources. Rebuild after relocating the cache because the executable records the local dylib path. The runner normalizes Clang's `__FILE__` paths and supplies Icarus a temporary space-free path. Outputs are `build/doom.hex`, `build/doom.data.hex`, `build/doom.map` and `emu/pyro32emu`.
+The emulator Makefile uses the cached SDL3 library. Rebuild after relocating the cache because the executable records the local dylib path. The runner normalizes Clang's `__FILE__` paths and supplies Icarus a temporary space-free path. Outputs are `build/doom.hex`, `build/doom.data.hex`, `build/doom.map` and all three emulator binaries in `emu/`.
 
 ## Local dependency inventory
 
@@ -44,4 +44,4 @@ id Software retains copyright. The distribution notice in `DOOMS_19.DAT` invites
 
 On 2026-12-16 the network-denied suite passed in this checkout and in a clean local clone restored from the Git bundle, setup scripts and cache. Both produced identical code, data and symbol maps. The run verified 86,769 cached files/links, the legacy assembler and four trace benches, Pyro-32 tests, 50,000 float vectors, 80/80 engine units, zero unresolved symbols, full-memory boot tests and 445/445 emulator–RTL comparisons. The last local log is `build/offline-test.log`.
 
-The SDL3 library, software renderer and streaming texture passed without a display. A future frontend and real IWAD gameplay remain untested. The current harness stops at the IWAD request. This cache assumes the existing macOS system libraries, signing tools and sandbox support. A fresh macOS installation, separately installable Apple developer package and non-Mac toolchains are outside this cache. The Apple tools snapshot is for local use only.
+The integrated platform suite now exercises SDL3 with dummy video and the cached IWAD through save and reload. See [PROJECT_STATE.md](PROJECT_STATE.md) for current results and launch commands. This cache assumes the existing macOS system libraries, signing tools and sandbox support. A fresh macOS installation, separately installable Apple developer package and non-Mac toolchains are outside this cache. The Apple tools snapshot is for local use only.
