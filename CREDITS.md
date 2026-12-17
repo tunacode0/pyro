@@ -8,10 +8,10 @@
 
 AI coding agents helped implement parts of Pyro under the maintainer's direction:
 
-- **Claude Code (Anthropic)** contributed the Pyro-32 reference emulator, virtual platform, SDL3 frontend and native host portability. Claude also contributed DoomGeneric platform integration and validation, native Doom sound effects and FM music, the SDK 0.1 assembler and CLI, and the Pyro-16 archive.
+- **Claude Code (Anthropic)** contributed the Pyro-32 reference emulator, virtual platform, and SDL3 frontend. Claude ported the emulator to Windows, Linux and macOS, added the CMake build system, and created the GitHub Actions matrix for native builds and CTest. Claude also contributed DoomGeneric platform integration and validation, native Doom sound effects and FM music, the SDK 0.1 assembler and CLI, and the Pyro-16 archive.
 - **OpenAI Codex** contributed to the Pyro-32 ISA and RTL, compiler, optimizer, C runtime, libc, SDK 0.2 and the DoomGeneric engine build. Codex also contributed release integration and validation.
 
-Git history records the commits. This file records AI assistance, including work committed under the maintainer's identity.
+Historical Git attribution includes Codex-authored commits and Claude co-author trailers. Those commits retain their existing attribution. New routine AI-assisted commits use the maintainer's configured Git identity without automatic AI co-author trailers. This file records the AI contributions.
 
 ## Third-party software
 
