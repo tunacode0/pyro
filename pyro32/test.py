@@ -105,6 +105,8 @@ with TemporaryDirectory() as directory:
     instructions()
     tests = ROOT/'pyro32/tests'
     doom = ROOT/'external/doomgeneric/doomgeneric'
+    for case in ('phi_align', 'volatile', 'literal'):
+        simulate(compile_c([tests/(case+'.c')]), 42)
     simulate(compile_c([tests/'math.c']), -370010)
     simulate(compile_c([tests/'bytes.c']), -47)
     simulate(compile_c([tests/'calls.c']), 873)

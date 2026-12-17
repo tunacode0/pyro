@@ -32,3 +32,6 @@ The original non-normalized build writes ignored `build/doom.hex` (989,172 code 
 Compact mode retains the original 64 KiB fault tests. The four Pyro-16 benches print traces. Pyro-32 tests check the ISA, ABI and C harnesses including unmodified m_bbox, m_fixed, m_random, d_event, d_mode and m_argv. Differential tests compare emulator and RTL cycle traces for 445 programs.
 
 Full mode tests verify data relocations, zero initialization above 64 KiB, stack and heap bounds, 6 MiB allocation, reuse, parsing and formatting. RTL boots the engine to console MMIO. The strict emulator reaches the doom1.wad open request with test callbacks. A separate probe exercises all nine storage commands and the DG hooks. Claude's next step is to map real host devices according to the spec. The standalone emulator stops at unmapped MMIO. Check packed accesses and stack usage on longer runs.
+
+## Platform integration
+Merged platform 70999da. Reproduced misaligned G_BuildTiccmd STORE at 79,289,106 cycles. Aligned phi scratch and frame bounds to eight bytes. Added scalar volatile access and ptrtoint literal arguments. All three regression cases pass RTL. The fixed engine presents the expected shareware title.

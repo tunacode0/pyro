@@ -20,7 +20,7 @@ def args(text):
         if part == '...':
             break
         m = re.fullmatch(r'(i1|i8|i16|i32|i64|float|double|ptr) (?:(?:noundef|signext|zeroext|align \d+) )*'
-                         r'([%@][\w.]+|-?\d+(?:\.\d+e[+-]\d+)?|0x[0-9A-F]+|null|true|false|getelementptr .+|inttoptr .+)', part)
+                         r'([%@][\w.]+|-?\d+(?:\.\d+e[+-]\d+)?|0x[0-9A-F]+|null|true|false|getelementptr .+|inttoptr .+|ptrtoint \(ptr .+ to i32\))', part)
         if not m:
             raise ValueError(f'unsupported argument: {part}')
         parsed.append((m[2], m[1] in ('i64','double')))
@@ -77,8 +77,8 @@ class Function:
                     if not m:
                         raise ValueError(item)
                     self.edges.setdefault((m[2],target), []).append((dest,m[1],kind=='i64'))
-        scratch = size
-        size += max(map(len, self.edges.values()), default=0)*8
+        scratch = align(size, 8)
+        size = scratch + max(map(len, self.edges.values()), default=0)*8
         self.frame = align(size, 16)
         p.label(name)
         self.emit('ADDI', SP, SP, imm=-self.frame)
@@ -217,7 +217,7 @@ class Function:
             self.p.label(block(s[:-1]))
         elif dest in self.objects:
             emit('ADDI', 1, SP, imm=self.objects[dest])
-        elif m := re.fullmatch(r'store (i8|i16|i32|i64|float|double|ptr) (.+?), ptr ((?:getelementptr .+|[%@][\w.]+)), align \d+', s):
+        elif m := re.fullmatch(r'store (?:volatile )?(i8|i16|i32|i64|float|double|ptr) (.+?), ptr ((?:getelementptr .+|inttoptr .+|[%@][\w.]+)), align \d+', s):
             if m[1] in ('i64','double'):
                 get(m[2], pair=True)
                 get(m[3], 3)
@@ -227,7 +227,7 @@ class Function:
             get(m[2])
             get(m[3], 2)
             emit({'i8':'SB','i16':'SH'}.get(m[1],'STORE'), 1, 2)
-        elif m := re.fullmatch(r'load (i8|i16|i32|i64|float|double|ptr), ptr (getelementptr .+|[%@][\w.]+), align \d+', s):
+        elif m := re.fullmatch(r'load (?:volatile )?(i8|i16|i32|i64|float|double|ptr), ptr (getelementptr .+|inttoptr .+|[%@][\w.]+), align \d+', s):
             get(m[2])
             if m[1] in ('i64','double'):
                 emit('LOAD', 2, 1, imm=4)
