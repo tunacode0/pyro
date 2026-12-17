@@ -1,0 +1,6 @@
+[DECODE TEST 1 - LI]
+Opcode: 0000, Rdest: R1, Imm: 10, RegWrite: 1, AluSrc: 1
+
+[DECODE TEST 2 - SUB]
+Opcode: 0010, Rdest: R4, Rsrc1: R2, Rsrc2: R1, RegWrite: 1, AluSrc: 0
+tb/instruction_decoder_tb.sv:33: $finish called at 10 (1s)

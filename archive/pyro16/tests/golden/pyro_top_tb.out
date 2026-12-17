@@ -1,0 +1,10 @@
+WARNING: rtl/instruction_memory.sv:16: $readmemb(program.hex): Not enough words in the file for the requested range [0:255].
+=== PYRO OTONOM ISLEMCI CALISMAYA BASLADI ===
+
+PC:   1 | Komut: 0000010000001010 | ALU Sonuc:    10
+PC:   2 | Komut: 0001011001010000 | ALU Sonuc:    25
+PC:   3 | Komut: 0000000000000000 | ALU Sonuc:     0
+PC:   4 | Komut: 0000000000000000 | ALU Sonuc:     0
+PC:   5 | Komut: 0000000000000000 | ALU Sonuc:     0
+PC:   6 | Komut: 0000000000000000 | ALU Sonuc:     0
+tb/pyro_top_tb.sv:36: $finish called at 67 (1s)
