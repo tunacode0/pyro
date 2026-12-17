@@ -12,6 +12,7 @@ project(Pyro VERSION 0.1.0 LANGUAGES C)
 set(PYRO_SDL3_VERSION 3.4.14)
 option(PYRO_SDL "Build the SDL3 frontend pyro32-sdl" ON)
 option(PYRO_FETCH_SDL3 "Download and build SDL3 ${PYRO_SDL3_VERSION} when no installed SDL3 is found" OFF)
+option(PYRO_PACKAGE "Configure standalone SDK and emulator archives" OFF)
 option(PYRO_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (CI)" OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -76,7 +77,13 @@ target_link_libraries(pyro32-run PRIVATE pyro_platform)
 
 set(PYRO_HAVE_SDL OFF)
 if(PYRO_SDL)
-  find_package(SDL3 CONFIG QUIET)
+  if(PYRO_PACKAGE)
+    # Packages use the pinned static dependency so no SDL DLL or dylib is needed.
+    set(PYRO_FETCH_SDL3 ON)
+    set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+  else()
+    find_package(SDL3 CONFIG QUIET)
+  endif()
   if(NOT SDL3_FOUND AND PYRO_FETCH_SDL3)
     include(FetchContent)
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
@@ -109,6 +116,10 @@ endif()
 install(TARGETS pyro32emu pyro32-run RUNTIME DESTINATION bin)
 if(PYRO_HAVE_SDL)
   install(TARGETS pyro32-sdl RUNTIME DESTINATION bin)
+endif()
+
+if(PYRO_PACKAGE)
+  include(cmake/StandalonePackage.cmake)
 endif()
 
 # ---- tests ----

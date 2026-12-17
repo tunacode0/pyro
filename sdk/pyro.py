@@ -122,7 +122,7 @@ def find_runner(sdl=False):
         from toolchain import tool
         return Path(tool(name, 'PYRO_SDL' if sdl else 'PYRO_RUNNER'))
     build_dir = Path(os.environ.get('PYRO_EMU_BUILD', ROOT/'build/emu'))
-    for folder in (build_dir, ROOT/'build', ROOT/'emu/build', ROOT/'emu'):
+    for folder in (build_dir, ROOT/'bin', ROOT/'build', ROOT/'emu/build', ROOT/'emu'):
         for config in ('', 'Release', 'Debug'):
             for child in ('', 'emu'):
                 candidate = folder/config/child/name
@@ -231,7 +231,10 @@ def command_line(argv):
                     print(exc)
             return 0
         if args.command == 'test':
-            return subprocess.run([sys.executable, HERE/'tests/run_all.py']).returncode
+            suite = HERE/'tests/run_all.py'
+            if not suite.is_file():
+                raise ValueError('The SDK test suite is available in the Pyro source checkout.')
+            return subprocess.run([sys.executable, suite]).returncode
         if args.command == 'new':
             new_app(args.folder, args.asm)
             return 0

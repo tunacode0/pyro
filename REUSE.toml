@@ -21,7 +21,7 @@ path = [
     "pyro32/tests/random.c", "pyro32/tests/stdio.c", "pyro32/tests/volatile.c",
     "sdk/asm.py", "sdk/pyro.py", "sdk/README.md", "sdk/tests/**",
     "apps/app.py", "apps/probe.py", "scripts/**",
-    "CMakeLists.txt", ".github/**", ".gitignore",
+    "CMakeLists.txt", "cmake/**", "docs/PACKAGES.md", ".github/**", ".gitignore",
 ]
 SPDX-FileCopyrightText = "2026 Tuna Büyükpınar"
 SPDX-License-Identifier = "GPL-3.0-only"

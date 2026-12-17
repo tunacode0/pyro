@@ -8,9 +8,9 @@ name: emulator
 
 on:
   push:
-    paths: ['emu/**', 'pyro32/**', 'sdk/**', 'CMakeLists.txt', '.github/workflows/emulator.yml']
+    paths: ['emu/**', 'pyro32/**', 'sdk/**', 'CMakeLists.txt', 'cmake/**', 'docs/PACKAGES.md', 'docs/THIRD_PARTY.md', 'scripts/check_package.py', 'scripts/sdl_notices.py', 'LICENSING.md', 'CREDITS.md', 'LICENSES/**', '.github/workflows/emulator.yml']
   pull_request:
-    paths: ['emu/**', 'pyro32/**', 'sdk/**', 'CMakeLists.txt', '.github/workflows/emulator.yml']
+    paths: ['emu/**', 'pyro32/**', 'sdk/**', 'CMakeLists.txt', 'cmake/**', 'docs/PACKAGES.md', 'docs/THIRD_PARTY.md', 'scripts/check_package.py', 'scripts/sdl_notices.py', 'LICENSING.md', 'CREDITS.md', 'LICENSES/**', '.github/workflows/emulator.yml']
   workflow_dispatch:
 
 permissions:
@@ -31,13 +31,13 @@ jobs:
             os: windows-latest
             configure: -A x64
           - name: Linux x64 (GCC)
-            os: ubuntu-latest
+            os: ubuntu-24.04
             configure: -G Ninja -DCMAKE_C_COMPILER=gcc
           - name: Linux x64 (Clang)
-            os: ubuntu-latest
+            os: ubuntu-24.04
             configure: -G Ninja -DCMAKE_C_COMPILER=clang
           - name: macOS arm64 (Apple Clang)
-            os: macos-latest
+            os: macos-15
             configure: -G Ninja
     steps:
       - uses: actions/checkout@v4
@@ -53,8 +53,11 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ninja
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Configure
-        run: cmake -S . -B build ${{ matrix.configure }} -DCMAKE_BUILD_TYPE=Release -DPYRO_FETCH_SDL3=ON -DPYRO_WARNINGS_AS_ERRORS=ON
+        run: cmake -S . -B build ${{ matrix.configure }} -DCMAKE_BUILD_TYPE=Release -DPYRO_PACKAGE=ON -DPYRO_PACKAGE_REVISION=${{ github.sha }} -DPYRO_WARNINGS_AS_ERRORS=ON
 
       - name: Build
         id: build
@@ -64,9 +67,6 @@ jobs:
         id: test
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: SDK integration and PCM WAV
         id: sdk
         env:
@@ -75,6 +75,12 @@ jobs:
           python sdk/pyro.py doctor
           python sdk/pyro.py run sdk/examples/mixed -- --strict-uninit
           python sdk/tests/audio_check.py
+
+      - name: Package and smoke test
+        id: package
+        run: |
+          cpack --config build/CPackConfig.cmake -C Release -B build/packages
+          python scripts/check_package.py build/packages
 
       - name: Summary
         if: always()
@@ -85,20 +91,17 @@ jobs:
             echo "- Build: ${{ steps.build.outcome }}"
             echo "- Runtime tests on this host (CTest, headless; SDL3 frontend with the dummy video driver): ${{ steps.test.outcome }}"
             echo "- SDK and PCM WAV: ${{ steps.sdk.outcome }}"
+            echo "- Standalone package and smoke test: ${{ steps.package.outcome }}"
             echo "- Not covered here: real display, keyboard and audio devices; Doom engine (needs the IWAD)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: pyro-emulator-${{ runner.os }}-${{ strategy.job-index }}
+          name: pyro-sdk-emulator-${{ runner.os }}-${{ strategy.job-index }}
           path: |
-            build/pyro32*
-            build/Release/pyro32*
-            build/Release/*.dll
-            LICENSING.md
-            LICENSES/
-            build/_deps/sdl3-src/LICENSE.txt
-          if-no-files-found: ignore
+            build/packages/*.zip
+            build/packages/*.tar.gz
+          if-no-files-found: error
 
   mingw:
     name: Windows x64 (MSYS2 UCRT64 GCC)
