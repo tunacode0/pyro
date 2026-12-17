@@ -35,3 +35,5 @@ Full mode tests verify data relocations, zero initialization above 64 KiB, stack
 
 ## Platform integration
 Merged platform 70999da. Reproduced misaligned G_BuildTiccmd STORE at 79,289,106 cycles. Aligned phi scratch and frame bounds to eight bytes. Added scalar volatile access and ptrtoint literal arguments. All three regression cases pass RTL. The fixed engine presents the expected shareware title.
+
+Native word memcpy/memset passed all source/destination byte lanes and lengths 0–13 on emulator and RTL. With 640×400 output, emu/bench.py measured 79.04 M cycles/frame for byte loops, 46.24 M for copy alone, 78.77 M for set alone and 45.97 M for both.

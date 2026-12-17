@@ -18,6 +18,8 @@ static const char usage[] =
     "  --data-dir DIR       writable guest storage (default: none, writes fail with EROFS)\n"
     "  --virtual            deterministic time: cycles / clock + slept ms (pyro32-run default)\n"
     "  --realtime           host monotonic clock and real sleeps (pyro32-sdl default)\n"
+    "  --frame-ms N         advance virtual time by N ms per present plus guest sleeps\n"
+    "  --bench-after N      report wall FPS and retired cycles/frame after N presents\n"
     "  --clock-mhz N        virtual CPU clock (default 100)\n"
     "  --max-cycles N       stop after N cycles\n"
     "  --max-frames N       stop after N presented frames\n"
@@ -146,6 +148,8 @@ int main(int argc, char **argv)
     prog = frontend_name;
     const char *image = NULL, *iwad = NULL, *data_dir = NULL, *map = NULL, *console_path = NULL;
     uint64_t max_cycles = 0, max_frames = 0, clock_mhz = 100, scale = 2, ram = PYRO_RAM_SIZE;
+    uint64_t frame_ms = 0, warmup = 0, first_cycle = 0;
+    double first_time = 0;
     int realtime = frontend_realtime_default, hash = 0, debug = 0, profile = 0, strict = 0;
     key_event keys[256];
     frame_dump dumps[64];
@@ -163,7 +167,14 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--debug")) debug = 1;
         else if (!strcmp(o, "--profile")) profile = 1;
         else if (!strcmp(o, "--strict-uninit")) strict = 1;
-        else if (!strcmp(o, "--clock-mhz") && v) {
+        else if (!strcmp(o, "--frame-ms") && v) {
+            if (parse_count(argv[++i], &frame_ms) || !frame_ms || frame_ms > 1000)
+                return bad_usage("--frame-ms must be 1..1000");
+            realtime = 0;
+        } else if (!strcmp(o, "--bench-after") && v) {
+            if (parse_count(argv[++i], &warmup) || !warmup)
+                return bad_usage("--bench-after needs a positive frame");
+        } else if (!strcmp(o, "--clock-mhz") && v) {
             if (parse_count(argv[++i], &clock_mhz) || !clock_mhz || clock_mhz > 100000)
                 return bad_usage("bad --clock-mhz");
         } else if (!strcmp(o, "--ram") && v) {
@@ -245,7 +256,8 @@ int main(int argc, char **argv)
     }
     m.strict_uninit = strict;
     p.stop_on_present = 1;
-    p.cycles_per_ms = clock_mhz * 1000;
+    if (frame_ms && realtime) return bad_usage("fixed frame time requires virtual mode");
+    p.cycles_per_ms = frame_ms ? UINT64_MAX : clock_mhz * 1000;
     p.host.console = console_out;
     if (realtime) {
         p.host.clock_ms = host_clock;
@@ -287,6 +299,11 @@ int main(int argc, char **argv)
                     fprintf(stderr, "%s: cannot write %s\n", prog, dumps[d].path);
             inject(&p, keys, nkeys, p.frames);
             frontend_present(fe, fb);
+            p.slept_ms += frame_ms;
+            if (warmup && p.frames == warmup) {
+                first_time = since_start();
+                first_cycle = m.cycles;
+            }
             if (max_frames && p.frames >= max_frames) {
                 stopped = "frame limit";
                 break;
@@ -301,6 +318,11 @@ int main(int argc, char **argv)
     }
 
     double secs = since_start();
+    if (warmup && p.frames > warmup && stopped && !strcmp(stopped,"frame limit")) {
+        double n = (double)(p.frames-warmup);
+        fprintf(stderr, "bench %.0f frames %.6f seconds %.3f FPS %.2f cycles/frame\n",
+                n, secs-first_time, n/(secs-first_time), (m.cycles-first_cycle)/n);
+    }
     int code = 3;
     fflush(stdout);
     if (stopped) {

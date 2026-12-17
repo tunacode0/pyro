@@ -5,6 +5,7 @@ import re
 import subprocess
 from isa import Program
 import wide
+from word_memory import emit_memory
 from layout import Layout, split, align, fpbits
 
 HERE = Path(__file__).resolve().parent
@@ -350,12 +351,12 @@ MAP = {name: int(value,16) for name,value in re.findall(
     r'#define PYRO_(\w+)\s+(0x[0-9a-f]+)u', (HERE/'include/pyro_platform.h').read_text())}
 
 
-def compile_c(sources, includes=(), full=False):
+def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), defines=()):
     p = Program()
     p.const(SP, MAP['STACK_TOP'] if full else 65536)
     p.jump('CALL', 'main')
     p.emit('HALT', 1)
-    compile_units(p, sources, includes)
+    compile_units(p, sources, includes, defines)
     if p.unresolved() & {'printf','fprintf','vfprintf','snprintf','vsnprintf'}:
         compile_units(p, [HERE/'format.c'], [])
     if p.unresolved() & {'sscanf','atof'}:
@@ -386,7 +387,9 @@ def compile_c(sources, includes=(), full=False):
         p.label('__pyro_divzero')
         p.emit('DIV', 1, 1, 0)  # same fault as native 32-bit division
     if needed & {'memcpy','memmove','memset','strlen'}:
-        compile_units(p, [HERE/'memory.c'], [])
+        compile_units(p, [HERE/'memory.c'], [], ['WORD_'+s.upper() for s in words])
+        for symbol in words:
+            emit_memory(p, symbol)
     if needed & {'toupper','isspace','atoi','strcmp','strncmp','strcasecmp',
                  'strncasecmp','strchr','strrchr','strncpy','strstr'}:
         compile_units(p, [HERE/'strings.c'], [])
@@ -402,11 +405,11 @@ def compile_c(sources, includes=(), full=False):
     return p
 
 
-def compile_units(p, sources, includes):
+def compile_units(p, sources, includes, defines=()):
     for src in sources:
         # Select an ILP32 little-endian C layout only. Clang stops at LLVM IR.
         cmd = ['clang','-target','wasm32','-ffreestanding','-ffp-contract=off','-O0','-S','-emit-llvm',
-               *['-I'+str(i) for i in includes], '-I'+str(HERE/'include'), str(src), '-o', '-']
+               *['-D'+d for d in defines], *['-I'+str(i) for i in includes], '-I'+str(HERE/'include'), str(src), '-o', '-']
         ir = subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
         # Scope local symbols per translation unit, leaving quoted data intact.
         locals_ = set(re.findall(r'^@([\w.]+) = (?:private|internal) ', ir, re.M))

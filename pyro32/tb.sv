@@ -20,7 +20,7 @@ module tb32 #(parameter FULL=0);
         $readmemh("image.data.hex",ram,0,data_words-1);
         $readmemh("image.hex",rom,0,count-1);
         #12 rst=0;
-        for (cycles=0; cycles<(FULL ? 1000000 : 100000); cycles=cycles+1) begin
+        for (cycles=0; cycles<(FULL ? 5000000 : 100000); cycles=cycles+1) begin
             @(posedge clk);
             if ($isunknown(pc) || (pc >> 2) >= count) $fatal(1,"bad PC %h",pc);
             if (FULL && $test$plusargs("boot") && fault === 0 &&

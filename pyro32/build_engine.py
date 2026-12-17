@@ -5,9 +5,12 @@ from cc import compile_c, HERE, MAP
 from survey import sources, DOOM
 
 
-def build(out):
+MEMORY = {'byte': (), 'copy': ('memcpy',), 'set': ('memset',), 'word': ('memcpy','memset')}
+
+
+def build(out, memory='word'):
     units = sources()
-    p = compile_c([*units, HERE/'guest.c'], [DOOM], full=True)
+    p = compile_c([*units, HERE/'guest.c'], [DOOM], full=True, words=MEMORY[memory])
     p.link()
     if not (len(p.data) <= MAP['HEAP_BASE'] < MAP['HEAP_END'] <
             MAP['STACK_TOP'] == MAP['FB_BASE'] <= MAP['RAM_SIZE']-640*400*4):
@@ -26,4 +29,6 @@ def build(out):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-o',type=Path,default=HERE.parent/'build/doom.hex')
-    build(parser.parse_args().o)
+    parser.add_argument('--memory', choices=MEMORY, default='word')
+    args = parser.parse_args()
+    build(args.o, args.memory)

@@ -12,11 +12,11 @@ with TemporaryDirectory() as tmp:
     run(['iverilog','-g2012','-s','tb32','-Ptb32.FULL=1','-o',work/'sim',
          'rtl/alu.sv','rtl/register_file.sv','pyro32/pyro32.sv','pyro32/tb.sv'],
         cwd=root, check=True)
-    for name in ['layout','stdio','decimal']:
+    for name in ['layout','stdio','decimal','memory']:
         image = compile_c([HERE/'tests'/(name+'.c')], full=True)
         image.save(work/'image.hex')
         run([work/'emu','--strict-uninit','--full','--expect','2a','--max-cycles',
-             '1000000','image.hex'], cwd=work, check=True)
+             '5000000','image.hex'], cwd=work, check=True)
         run(['vvp','sim','+expect=2a',f'+words={len(image.words)}',
              f'+data={(len(image.data)+3)//4}'], cwd=work, check=True)
     from build_engine import build
