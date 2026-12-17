@@ -1,6 +1,6 @@
 # Offline Pyro-32 on Apple Silicon
 
-Prepared for macOS 27.3 arm64 at Pyro baseline `ed42ec5`. Keep this checkout **and its ignored `offline/` directory** together. The cache is about 1.5 GiB logical size, mostly a local copy-on-write Apple Command Line Tools backup. Preserve symlinks and executable bits. A Git clone alone omits the cache.
+Prepared for macOS 27.3 arm64 at Pyro baseline `ed42ec5` (published as `1f15178`; commit IDs changed when the history's e-mail addresses were rewritten on 2026-12-17). Keep this checkout **and its ignored `offline/` directory** together. The cache is about 1.5 GiB logical size, mostly a local copy-on-write Apple Command Line Tools backup. Preserve symlinks and executable bits. A Git clone alone omits the cache.
 
 ## From the repository root
 
@@ -29,7 +29,7 @@ The emulator Makefile uses the cached SDL3 library. Rebuild after relocating the
 |---|---|
 | `tools/CommandLineTools/` | Apple Clang 21, linker, macOS 27.2 SDK, Git, Make and Python 3.9.6. Python imports use only the standard library. |
 | `tools/iverilog/`, `tools/sdl3/` | Icarus 13.0 with VVP and modules, SDL3 3.4.14 headers, dylib, licenses and build receipts. No Homebrew or CMake install required. |
-| `sources/` | SDL3 and Icarus release sources, DoomGeneric `e257a09527062bfb986b6e5e0780839b6cbd5b71` snapshot, Pyro Git bundle at `ed42ec5`. No submodules or LFS pointers at the two pinned revisions. |
+| `sources/` | SDL3 and Icarus release sources, DoomGeneric `e257a09527062bfb986b6e5e0780839b6cbd5b71` snapshot, Pyro Git bundle at `ed42ec5` (published as `1f15178`). No submodules or LFS pointers at the two pinned revisions. |
 | `installers/` | Optional signed Python 3.14.6 macOS installer. The test runner uses the cached Apple Python. |
 | `docs/` | Clang manual, LLVM IR reference, Python HTML archive, SDL3 guides, Icarus docs and license notices. SDL3 API comments are in `tools/sdl3/include/SDL3/`. |
 | `SOURCES.txt`, `SHA256SUMS` | Provenance and SHA-256 inventory pinned by `scripts/offline.sha256`. The runner hashes symlinks as `link:` followed by their target. |

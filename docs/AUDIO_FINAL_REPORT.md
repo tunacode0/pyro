@@ -1,6 +1,6 @@
 # Pyro audio: final report
 
-**Branch.** `audio` at `b0909b8`, based on main `4df3cfd`. Not merged and not pushed. Audio is complete for SDK 1.0, and no further audio features are planned.
+**Branch.** `audio` at `6d00ec5`, based on main `719ec65`. Not merged and not pushed. Audio is complete for SDK 1.0, and no further audio features are planned.
 
 ## What exists
 
@@ -19,24 +19,24 @@
 
 | Commit | Content |
 |---|---|
-| a1292e5 | Audio extension, SDL3 output, capture, Doom sound effects |
-| 3cb6c6f | Power-of-two ring, so slots survive the 2³² counter wrap |
-| c6386d8 | Device, demo, SDL and Doom tests |
-| 90e6838 | SDL device report; SDL backlog capped at 80 ms |
-| cee2e70 | MUS player and FM synthesiser, `fm.c` demo |
-| a1c9858 | Doom music module; `-nomusic`/`-nosfx` builds |
-| bd56f6e | Music tests and `bench.py` |
-| d6d43bc | OPL tremolo and vibrato |
-| cb466b1 | Music documentation |
-| b0909b8 | Spec clarifications (documentation only) |
+| e77da52 | Audio extension, SDL3 output, capture, Doom sound effects |
+| 956f18c | Power-of-two ring, so slots survive the 2³² counter wrap |
+| 8c8c2c4 | Device, demo, SDL and Doom tests |
+| 82f0cfe | SDL device report; SDL backlog capped at 80 ms |
+| 20cdca7 | MUS player and FM synthesiser, `fm.c` demo |
+| 60c6cb7 | Doom music module; `-nomusic`/`-nosfx` builds |
+| 47f3046 | Music tests and `bench.py` |
+| 9007681 | OPL tremolo and vibrato |
+| 92fa82d | Music documentation |
+| 6d00ec5 | Spec clarifications (documentation only) |
 
-**Review.** All commits were reviewed for this report. One defect was found and fixed during development, before cee2e70 was committed: unused voices started at full level instead of silent. No open defects are known.
+**Review.** All commits were reviewed for this report. One defect was found and fixed during development, before 20cdca7 was committed: unused voices started at full level instead of silent. No open defects are known.
 
 ## Verification
 
 All runs used the offline cache with the network denied.
 
-| Check | Audio branch `b0909b8` | Trial merge onto main `c7bfa7d` |
+| Check | Audio branch `6d00ec5` | Trial merge onto main `9f8aa61` |
 |---|---|---|
 | `scripts/offline.sh test` (459/459 emulator–RTL, platform and engine) | passed | passed |
 | `emu/audio/audio_check.py` | 33/33 | 33/33 |
@@ -68,7 +68,7 @@ All runs used the offline cache with the network denied.
 
 ## MMIO specification review
 
-The spec was checked line by line against `emu/audio.c` and `audio_test.c`. Every refusal and default in the code matches the spec. Five points were stated implicitly or not at all; `b0909b8` documents them without changing behaviour:
+The spec was checked line by line against `emu/audio.c` and `audio_test.c`. Every refusal and default in the code matches the spec. Five points were stated implicitly or not at all; `6d00ec5` documents them without changing behaviour:
 1. RESET must be written alone, and only while stopped. Clearing RUN stops output but keeps the counters.
 2. BUF and FRAMES default to 0, so they must be set before RUN.
 3. Moving WRITE back towards READ withdraws frames that have not been played yet.

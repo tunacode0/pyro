@@ -1,6 +1,6 @@
 # Pyro-16 archival: migration inventory
 
-The audit started from main at **c7bfa7d** and the work is on branch `archive-pyro16`. Ownership was decided from git history (`git log --follow`, `git show 50e3200`, `git show 6722dc9`), from every reference in tracked files (`git grep`), and from the build and test scripts. "Identical" means byte-identical to the file at tag `pyro16-original` (50e3200), checked with `cmp`.
+The audit started from main at **9f8aa61** and the work is on branch `archive-pyro16`. Ownership was decided from git history (`git log --follow`, `git show 50e3200`, `git show 6722dc9`), from every reference in tracked files (`git grep`), and from the build and test scripts. "Identical" means byte-identical to the file at tag `pyro16-original` (50e3200), checked with `cmp`.
 
 ## 1. Pyro-16 exclusive: moved with `git mv`
 
@@ -52,4 +52,4 @@ The audit started from main at **c7bfa7d** and the work is on branch `archive-py
 - `README.md` and this file.
 - `scripts/check.sh`, `tests/trace_tb.sv`, `tests/coverage.pyro` and `tests/golden/*.out`: a new self-checking regression.
 
-The golden outputs of the four original benches and of the `program.pyro` and branch-loop traces were compared with runs made **before** any file moved (from the untouched c7bfa7d tree, using both the active and the 50e3200 versions of the shared modules). They are identical.
+The golden outputs of the four original benches and of the `program.pyro` and branch-loop traces were compared with runs made **before** any file moved (from the untouched 9f8aa61 tree, using both the active and the 50e3200 versions of the shared modules). They are identical.

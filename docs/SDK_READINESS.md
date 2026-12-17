@@ -1,6 +1,6 @@
 # Pyro SDK readiness audit
 
-This audit covers main `c7bfa7d` ("…add the native SDK with host differential tests") and the unmerged `audio` branch, read only. Codex's uncommitted work in progress on main (in `scan.c`, `sdk/`, `apps/` and validation) was not audited.
+This audit covers main `9f8aa61` ("…add the native SDK with host differential tests") and the unmerged `audio` branch, read only. Codex's uncommitted work in progress on main (in `scan.c`, `sdk/`, `apps/` and validation) was not audited.
 
 **ISA status.** The ISA is treated as provisionally frozen. Nothing below requires an ISA or RTL change: every gap is in software.
 
@@ -34,7 +34,7 @@ This audit covers main `c7bfa7d` ("…add the native SDK with host differential 
 - Static initializers
 - Multiple translation units, with local headers
 
-**Gaps.** Probed on `c7bfa7d` with small programs at -O9:
+**Gaps.** Probed on `9f8aa61` with small programs at -O9:
 
 | Gap | Effect | Example error |
 |---|---|---|
@@ -156,4 +156,4 @@ Headers in `pyro32/include`:
 4. **The caller-saved register convention** is unwritten. It is required before anyone writes assembly.
 5. **Headers are split:** platform constants are in `pyro32/include`, the audio constants and PCM helpers in `emu/audio`. There is no `pyro/*.h` API layer for video, input, time or audio.
 6. **No single SDK test gate,** and no reproducibility check.
-7. **The audio branch is unmerged.** A trial merge onto `c7bfa7d` hits three textual conflicts; see `docs/AUDIO_FINAL_REPORT.md`.
+7. **The audio branch is unmerged.** A trial merge onto `9f8aa61` hits three textual conflicts; see `docs/AUDIO_FINAL_REPORT.md`.

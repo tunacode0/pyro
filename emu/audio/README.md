@@ -131,7 +131,7 @@ Doom's music is stored as MUS lumps (13 in the shareware WAD). DMX played them o
     - piano pitch, and release after the score ends
   - SDL3 playback with dummy drivers, deterministic and real-time
   - v1 compatibility in both directions
-  - Doom with `-nomusic`: identical video, deterministic output and no underruns from boot through wipes and play, plus a constant 139 ms queue. The gunshot must equal DSPISTOL decoded on Pyro. When music was added, this build's audio and frame hashes were checked by hand against the pre-music build 90e6838, and were identical.
+  - Doom with `-nomusic`: identical video, deterministic output and no underruns from boot through wipes and play, plus a constant 139 ms queue. The gunshot must equal DSPISTOL decoded on Pyro. When music was added, this build's audio and frame hashes were checked by hand against the pre-music build 82f0cfe, and were identical.
   - Doom with music:
     - the same video and queue guarantees, with no underruns
     - title music present where the `-nomusic` build is silent
