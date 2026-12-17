@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
@@ -65,7 +66,7 @@ def instructions():
         simulate(p, 0, True)
 
 
-def wide_arithmetic():
+def wide_arithmetic(compile_c):
     # Generate expected values independently with Python integers. Locals keep
     # Clang from folding the expressions before they reach the Pyro backend.
     src = work/'wide.c'
@@ -98,15 +99,7 @@ def wide_arithmetic():
     simulate(compile_c([src]), 0, fault=True)
 
 
-with TemporaryDirectory() as directory:
-    work = Path(directory)
-    run(['iverilog','-g2012','-s','tb32','-o',work/'sim','rtl/alu.sv',
-         'rtl/register_file.sv','pyro32/pyro32.sv','pyro32/tb.sv'], cwd=ROOT, check=True)
-    instructions()
-    tests = ROOT/'pyro32/tests'
-    doom = ROOT/'external/doomgeneric/doomgeneric'
-    for level in range(len(LEVELS)):
-        simulate(compile_c([tests/'opt.c'], opt=level), 42)
+def c_tests(compile_c):
     for case in ('phi_align', 'volatile', 'literal'):
         simulate(compile_c([tests/(case+'.c')]), 42)
     simulate(compile_c([tests/'math.c']), -370010)
@@ -116,7 +109,7 @@ with TemporaryDirectory() as directory:
         raise SystemExit('Missing DoomGeneric checkout. See PROJECT_STATE.md for setup.')
     simulate(compile_c([tests/'box.c', doom/'m_bbox.c'], [doom]), 42)
     simulate(compile_c([tests/'fixed.c', doom/'m_fixed.c'], [doom]), 0)
-    wide_arithmetic()
+    wide_arithmetic(compile_c)
     simulate(compile_c([tests/'link.c', tests/'link_other.c']), 42)
     simulate(compile_c([tests/'random.c', doom/'m_random.c'], [doom]), 0)
     for files, error in [(['link.c'], 'undefined symbols'),
@@ -134,5 +127,19 @@ with TemporaryDirectory() as directory:
     simulate(compile_c([tests/'float.c']), 42)
     simulate(compile_c([tests/'fp_lower.c']), 24)
     simulate(compile_c([tests/'args.c', doom/'m_argv.c'], [doom]), 42)
+
+
+with TemporaryDirectory() as directory:
+    work = Path(directory)
+    run(['iverilog','-g2012','-s','tb32','-o',work/'sim','rtl/alu.sv',
+         'rtl/register_file.sv','pyro32/pyro32.sv','pyro32/tb.sv'], cwd=ROOT, check=True)
+    instructions()
+    tests = ROOT/'pyro32/tests'
+    doom = ROOT/'external/doomgeneric/doomgeneric'
+    for level in range(len(LEVELS)):
+        simulate(compile_c([tests/'opt.c'], opt=level), 42)
+    for level in (0, len(LEVELS)-1):
+        print('C regression level', level, flush=True)
+        c_tests(partial(compile_c, opt=level))
     run(['clang', '-O2', tests/'fp_vectors.c', '-o', work/'fp_vectors'], check=True)
     run([work/'fp_vectors'], check=True)

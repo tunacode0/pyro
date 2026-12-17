@@ -1,7 +1,9 @@
 """Optimize symbolic Pyro instructions before branch and address relocation."""
+from collections import Counter, defaultdict
+import re
 from isa import Program
 
-LEVELS = ('none', 'address', 'branch')
+LEVELS = ('none', 'address', 'branch', 'forward', 'allocate')
 INVERT = {'BEQ': 'BNE', 'BNE': 'BEQ'}
 STORES = {'STORE', 'SB', 'SH'}
 LOADS = {'LOAD', 'LB', 'LBU', 'LH', 'LHU'}
@@ -21,10 +23,16 @@ class Buffer(Program):
     def address(self, reg, name, offset=0):
         self.emit('ADDR', reg, imm=(name, offset))
 
-    def finish(self, out, fn):
+    def finish(self, out, fn, lines, scratch):
         code = addresses(self.words, out.globals)
         if out.opt >= 2:
             code = branches(code)
+        if out.opt >= 3:
+            code = promote(code, fn, lines, scratch)
+            code = eliminate(forward(code))
+            if out.opt >= 4:
+                code = eliminate(forward(allocate(code)))
+            code = lower_slots(code)
         for op, d, a, b, k in code:
             # wide.shift uses local labels based on the current instruction count.
             if op in ('LABEL', 'BEQ', 'BNE', 'JMP') and k.startswith('.shift'):
@@ -70,3 +78,148 @@ def branches(code):
                 result.append((INVERT[op], d, a, 0, target))
         result.append(ins)
     return result
+
+
+def promote(code, fn, lines, scratch):
+    """Name private stack words as virtual registers. Escapes stay in RAM."""
+    private = set(fn.objects)
+    for line in lines:
+        if ' = alloca ' in line:
+            continue
+        for m in re.finditer(r'%\d+', line):
+            if m[0] not in private:
+                continue
+            if not (re.fullmatch(r'(?:%\d+ = load|store) (?:ptr|i32|float)(?: .*)?, ptr ', line[:m.start()])
+                    and re.fullmatch(r', align \d+', line[m.end():])):
+                private.remove(m[0])
+    offsets = {fn.objects[n] for n in private}
+    slots_end = 4 + 8*len(fn.slots)
+    result = []
+    for op, d, a, b, k in code:
+        if op in ('LOAD','STORE') and a == 6 and (0 < k < slots_end or
+                k in offsets or scratch <= k < fn.frame):
+            v = k + 8
+            d, a = (d, v) if op == 'LOAD' else (v, d)
+            op, k = 'MOV', 0
+        result.append((op,d,a,b,k))
+    return result
+
+
+def lower_slots(code):
+    for op, d, a, b, k in code:
+        if op == 'MOV':
+            if d >= 8:
+                yield 'STORE', a, 6, 0, d-8
+            elif a >= 8:
+                yield 'LOAD', d, 6, 0, a-8
+            elif d != a:
+                yield 'ADDI', d, a, 0, 0
+        else:
+            yield op, d, a, b, k
+
+
+CALLS = {'CALL', 'CALLR'}
+CUT = {'JR', 'JMP', 'BEQ', 'BNE', 'LABEL'} | CALLS
+SIDE_EFFECTS = CUT | STORES | LOADS | {'SDIV', 'DIV', 'SREM', 'REM'}
+
+
+def flow(ins):
+    """Read and written registers, including implicit ABI operands."""
+    op, d, a, b, _ = ins
+    if op in CALLS:
+        return {1,2,3,4,5,a} - {0}, {1,2,3,4,5,7}
+    if op == 'JR':
+        return {1,2,a}, set()
+    if op in STORES or op in INVERT:
+        return {d,a} - {0}, set()
+    return {a,b} - {0}, {d} - {0}
+
+
+def liveness(code):
+    """Solve live-out sets over joins, switches and back edges."""
+    labels = {k:i for i,(op,_,_,_,k) in enumerate(code) if op == 'LABEL'}
+    info = list(map(flow, code))
+    before = [set() for _ in code] + [set()]
+    after = [None]*len(code)
+    changed = True
+    while changed:
+        changed = False
+        for i in reversed(range(len(code))):
+            op, _, _, _, k = code[i]
+            live = before[i+1] if op not in ('JMP','JR') else set()
+            if op in INVERT or op == 'JMP':
+                live = live | before[labels[k]]
+            after[i] = live
+            reads, writes = info[i]
+            incoming = (live - writes) | reads
+            if before[i] != incoming:
+                before[i] = incoming
+                changed = True
+    return after
+
+
+def eliminate(code):
+    while True:
+        kept = [ins for ins, live in zip(code, liveness(code))
+                if ins[0] in SIDE_EFFECTS or ins[1] == 6 or ins[1] in live]
+        if len(kept) == len(code):
+            return code
+        code = kept
+
+
+def forward(code):
+    """Track copies within a straight-line region. Keep spilled inputs legal."""
+    values, roots = {}, {}
+    result = []
+    for i, (op,d,a,b,k) in enumerate(code):
+        def source(r):
+            val = values.get(r, r)
+            if val == 0:
+                return 0
+            root = roots.get(val, val)
+            if 0 < root < 8 and values.get(root, root) == val:
+                return root
+            if r >= 8 or r in values:
+                for reg in (1,2,3,4,5,7):
+                    if values.get(reg,reg) == val:
+                        return reg
+            return r
+
+        a, b = source(a), source(b)
+        if op in STORES or op in INVERT:
+            d = source(d)
+        if op == 'MOV':
+            if values.get(d,d) == values.get(a,a):
+                continue
+            values[d] = values.get(a,a)
+        elif op in CUT:
+            values.clear()
+        elif op not in STORES:
+            values[d] = -i-1
+            roots[-i-1] = d
+        result.append((op,d,a,b,k))
+    return result
+
+
+def allocate(code):
+    """Color private words against precolored machine registers. A failed
+    color keeps the original stack slot, so no additional spills are needed."""
+    conflicts = defaultdict(set)
+    moves = defaultdict(Counter)
+    for ins, live in zip(code, liveness(code)):
+        op, d, a, _, _ = ins
+        if op == 'MOV':
+            moves[d][a] += 1
+            moves[a][d] += 1
+        for dst in flow(ins)[1]:
+            for r in live:
+                if dst != r and not (op == 'MOV' and a == r):
+                    conflicts[dst].add(r)
+                    conflicts[r].add(dst)
+    colors = {i:i for i in range(8)}
+    for v in sorted((v for v in moves if v >= 8), key=lambda v: -sum(moves[v].values())):
+        used = {colors.get(r) for r in conflicts[v]}
+        free = [r for r in (7,5,4,3,2,1) if r not in used]
+        if free:
+            colors[v] = max(free, key=lambda r: moves[v][r])
+    return [(op,colors.get(d,d),colors.get(a,a),b,k) for op,d,a,b,k in code]

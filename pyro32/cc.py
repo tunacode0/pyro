@@ -121,7 +121,7 @@ class Function:
             p.jump('JMP', f'{name}:{target}')
 
         if p is not out:
-            p.finish(out, self)
+            p.finish(out, self, lines, scratch)
 
     def edge(self, target):
         if (self.current, target) in self.edges:
