@@ -259,7 +259,7 @@ static void write_reg(pyro_machine *m, void *ctx, uint32_t off, uint32_t v, unsi
             refuse(p, "TITLE at %08x is not a NUL-terminated string in RAM", v);
             return;
         }
-        snprintf(p->title, sizeof p->title, "%s", title);
+        snprintf(p->title, sizeof p->title, "%.*s", (int)sizeof p->title - 1, title);
         p->titles++;
         return;
     }

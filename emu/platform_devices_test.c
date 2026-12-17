@@ -129,7 +129,7 @@ static void test_present_title_errors(void)
 
 static void test_storage(const char *root)
 {
-    char dir[1024], iwad[1024], outside[1024];
+    char dir[1100], iwad[1100], outside[1100];   /* root is at most 1023 bytes */
     snprintf(dir, sizeof dir, "%s/data", root);
     snprintf(iwad, sizeof iwad, "%s/test.wad", root);
     snprintf(outside, sizeof outside, "%s/escape", root);

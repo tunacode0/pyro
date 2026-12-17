@@ -1,0 +1,4 @@
+# Recorded results are compared byte for byte on every OS: never convert line endings.
+expected/** -text
+images/** -text
+data/** binary

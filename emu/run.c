@@ -219,9 +219,10 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(o, "--dump-ram") && v) ram_dump = argv[++i];
         else if (!strcmp(o, "--trace-stores") && v) {
-            if (sscanf(argv[++i], "%llu:%lli:%lli", &trace_frame, &trace_addr, &trace_len) != 3 ||
-                !trace_len)
+            long long a, n;     /* %lli: decimal, 0x hex or 0 octal, as before */
+            if (sscanf(argv[++i], "%llu:%lli:%lli", &trace_frame, &a, &n) != 3 || !n)
                 return bad_usage("--trace-stores needs FRAME:ADDR:LEN");
+            trace_addr = (unsigned long long)a, trace_len = (unsigned long long)n;
             debug = 1;
         }
         else if (!strcmp(o, "--profile")) profile = 1;
@@ -343,7 +344,7 @@ int main(int argc, char **argv)
 
     inject(&p, keys, nkeys, 0);
 
-    pyro_status s;
+    pyro_status s = PYRO_RUNNING;
     const char *stopped = NULL;
     uint64_t titles = 0;
     for (;;) {

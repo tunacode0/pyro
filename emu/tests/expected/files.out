@@ -1,0 +1,6 @@
+read back 13 bytes: pyro storage
+rename 0, remove 0, reopen missing
+IWAD: 3 lumps, 838 bytes
+  PLAYPAL  768 bytes at 12
+  E1M1     0 bytes at 780
+  THINGS   10 bytes at 780
