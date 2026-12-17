@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 // Freestanding restoring division. All magnitude arithmetic wraps unsigned.
 typedef unsigned long long U64;
 typedef long long I64;

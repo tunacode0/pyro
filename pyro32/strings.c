@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 // Freestanding ASCII routines used by the engine.
 #include <string.h>
 #include <ctype.h>

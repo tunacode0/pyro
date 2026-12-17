@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 // Binary64 bit ABI, like fp.c. These constants use pi = 16 atan(1/5) - 4 atan(1/239).
 #include <errno.h>
 typedef unsigned long long U;

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #pragma once
 #include <strings.h>
 void *memcpy(void *, const void *, size_t);

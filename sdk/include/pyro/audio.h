@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef PYRO_SDK_AUDIO_H
 #define PYRO_SDK_AUDIO_H
 

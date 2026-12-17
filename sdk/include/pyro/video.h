@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Pyro SDK: presenting frames. Pixels are 32-bit 0x00RRGGBB in guest RAM;
  * presenting copies nothing until the host draws, so keep the buffer intact
  * until the next present. 8-bit images are expanded through a palette by the

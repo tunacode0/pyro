@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Pyro SDK: keyboard events (KEY register). Codes are the platform's v1 set,
  * which is Doom's: ASCII for printable keys and the values below for others.
  * Note that Space arrives as PYRO_KEY_USE (0xa2), not ' '. */

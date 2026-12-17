@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Pyro SDK: memory map and MMIO registers (docs/PLATFORM_SPEC.md), usable from
  * C and from preprocessed assembly (.S). C gets pyro32/include/pyro_platform.h,
  * including pyro_read and pyro_write; assembly gets the same numbers as plain

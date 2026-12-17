@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #undef assert
 #ifdef NDEBUG
 #define assert(x) ((void)0)

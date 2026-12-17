@@ -1,0 +1,45 @@
+# Machine-readable licensing map (https://reuse.software). LICENSING.md explains it,
+# including the GPL-3.0 section 7 permission for compiler output and the files
+# deliberately left unassigned: the DoomGeneric adapters, emu/audio/guest/,
+# sdk/examples/, the apps/ sample programs and the documentation.
+version = 1
+
+[[annotations]]
+path = [
+    "rtl/**", "archive/pyro16/**", "pyro32/pyro32.sv", "pyro32/tb.sv",
+    "emu/*", "emu/tests/**", "emu/windows/**", "emu/demos/**",
+    "emu/audio/*", "emu/audio/demos/**",
+    "emu/validation/README.md", "emu/validation/arith.c", "emu/validation/common.py",
+    "emu/validation/files.c", "emu/validation/offsets.c", "emu/validation/validate.py",
+    "pyro32/*.py",
+    # pyro32/tests/ without guest_probe.c (a DoomGeneric adapter probe, unassigned)
+    "pyro32/tests/abi.c", "pyro32/tests/args.c", "pyro32/tests/box.c", "pyro32/tests/bytes.c",
+    "pyro32/tests/calls.c", "pyro32/tests/decimal.c", "pyro32/tests/event.c", "pyro32/tests/fixed.c",
+    "pyro32/tests/float.c", "pyro32/tests/flow.c", "pyro32/tests/fp_lower.c", "pyro32/tests/fp_vectors.c",
+    "pyro32/tests/layout.c", "pyro32/tests/link.c", "pyro32/tests/link_other.c", "pyro32/tests/literal.c",
+    "pyro32/tests/math.c", "pyro32/tests/memory.c", "pyro32/tests/opt.c", "pyro32/tests/phi_align.c",
+    "pyro32/tests/random.c", "pyro32/tests/stdio.c", "pyro32/tests/volatile.c",
+    "sdk/asm.py", "sdk/pyro.py", "sdk/README.md", "sdk/tests/**",
+    "apps/app.py", "apps/probe.py", "scripts/**",
+    "CMakeLists.txt", ".github/**", ".gitignore",
+]
+SPDX-FileCopyrightText = "2026 Tuna Büyükpınar"
+SPDX-License-Identifier = "GPL-3.0-only"
+
+# Prebuilt CTest images: first-party demos (GPL) linked with the MIT guest runtime.
+[[annotations]]
+path = "emu/tests/images/**"
+SPDX-FileCopyrightText = "2026 Tuna Büyükpınar"
+SPDX-License-Identifier = "GPL-3.0-only AND MIT"
+
+# The guest runtime and headers: MIT, as their SPDX lines also state. A later
+# table takes precedence where patterns overlap.
+[[annotations]]
+path = [
+    "pyro32/search.c", "pyro32/env.c", "pyro32/empty_env.c", "pyro32/abort.c",
+    "pyro32/scan.c", "pyro32/format.c", "pyro32/parse.c", "pyro32/io.c", "pyro32/heap.c",
+    "pyro32/trig.c", "pyro32/fp.c", "pyro32/runtime.c", "pyro32/memory.c",
+    "pyro32/strings.c", "pyro32/error.c", "pyro32/include/**", "sdk/include/**",
+]
+SPDX-FileCopyrightText = "2026 Tuna Büyükpınar"
+SPDX-License-Identifier = "MIT"

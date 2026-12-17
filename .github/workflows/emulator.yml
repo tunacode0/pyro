@@ -95,6 +95,9 @@ jobs:
             build/pyro32*
             build/Release/pyro32*
             build/Release/*.dll
+            LICENSING.md
+            LICENSES/
+            build/_deps/sdl3-src/LICENSE.txt
           if-no-files-found: ignore
 
   mingw:

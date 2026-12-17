@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef PYRO_PLATFORM_H
 #define PYRO_PLATFORM_H
 #define PYRO_ROM_SIZE   0x00400000u

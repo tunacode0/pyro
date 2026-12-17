@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 // Bit-pattern ABI. Pyro passes float like unsigned and double like a word pair.
 typedef unsigned long long U64;
 

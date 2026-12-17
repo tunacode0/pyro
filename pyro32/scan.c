@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 // Seekable guest streams. Look ahead one byte, leaving the delimiter unread.
 #include <stdio.h>
 #include <ctype.h>
