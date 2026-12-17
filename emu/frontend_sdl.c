@@ -1,4 +1,4 @@
-/* SDL3 window and keyboard. Presents the guest framebuffer as an XRGB8888
+/* SDL3 window and keyboard. Presents the guest framebuffer (bytes B,G,R,X) as a BGRX32
  * texture and turns key events into Doom key codes for the KEY register. */
 #include "frontend.h"
 
@@ -69,7 +69,7 @@ frontend *frontend_open(pyro_platform *p, int scale)
 void frontend_present(frontend *f, const uint8_t *xrgb)
 {
     if (!f->texture || f->width != f->p->width) {
-        SDL_Texture *t = SDL_CreateTexture(f->renderer, SDL_PIXELFORMAT_XRGB8888,
+        SDL_Texture *t = SDL_CreateTexture(f->renderer, SDL_PIXELFORMAT_BGRX32,
                                            SDL_TEXTUREACCESS_STREAMING, f->p->width, f->p->height);
         if (!t || !SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST)) {
             fprintf(stderr, "SDL texture: %s\n", SDL_GetError());
