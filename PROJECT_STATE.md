@@ -61,3 +61,8 @@ The `sdk-0.2` worktree descends from sanitized main `9f8aa61` through recovered 
 - Apple Silicon macOS passed the offline suite, including 459 emulator–RTL comparisons, all 59 declared runtime links, seven base SDK examples at O0 and O9, host-differential compiler tests, and an independently built CMake runner. Linux and Windows execution remain unverified.
 - The AUD1 runner from `175b986` produced exactly 64 expected stereo frames at 8 kHz and zero underruns at O0 and O9. Its WAV format tag needs a host-side correction for standard readers.
 - The updated engine linked all 80 units with zero unresolved symbols (380,696 code bytes and 408,120 static bytes). Extended E1M1–E1M9 validation matched all 6,000 host game-state samples and frame hashes with no unwritten RAM reads. Cross-save validation passed with the existing sprite overread differences.
+
+
+## Integrated release candidate
+
+`release/rc` integrates SDK 0.2, portable CMake builds, native audio, the Pyro-16 archive and credits. The local CMake and offline suites, independent PCM WAV verification and 6,000-frame Doom replay passed. See [release notes](RELEASE_NOTES.md) for commits, commands and release gates.
