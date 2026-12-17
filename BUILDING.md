@@ -37,7 +37,7 @@ CMake uses an installed SDL3 package when it finds one. If it doesn't, it prints
 | any host, no SDL3 package | — | `cmake -S . -B build -DPYRO_FETCH_SDL3=ON` |
 
 - **SDL3 in a non-standard location:** pass `-DSDL3_DIR=<prefix>/lib/cmake/SDL3` or add the prefix to `CMAKE_PREFIX_PATH`.
-- **`-DPYRO_FETCH_SDL3=ON`:** downloads the pinned SDL3 3.4.14 release tarball (SHA-256 checked) and links it statically, so `pyro32-sdl` needs no SDL3 DLL or shared library. On Linux this needs the usual X11 or Wayland development headers.
+- **`-DPYRO_FETCH_SDL3=ON`:** downloads the pinned SDL3 3.4.14 release tarball (SHA-256 checked) and links it statically, so `pyro32-sdl` needs no SDL3 DLL or shared library. On Linux this needs the X11 or Wayland and audio development headers. On Debian or Ubuntu that is `libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev`.
 - **Windows with a shared SDL3** (vcpkg): `SDL3.dll` is copied next to `pyro32-sdl.exe` automatically.
 
 Other options:
@@ -96,3 +96,5 @@ The full macOS regression (RTL comparison, Doom engine and save/load) is `script
 - **`emu/frontend_headless.c` and `emu/frontend_sdl.c`:** the two frontends. Display and input live only in these.
 
 The CPU core (`emu/pyro32.c`) and the devices (`emu/platform.c`) are plain ISO C11. Guest-visible behaviour, including error numbers, does not depend on the host.
+
+The audio extension (`emu/audio.c`, on the `audio` branch) is also plain C. Its sound output uses SDL3 audio streams, which work on every host, and CMake builds it, with its `audio-devices` test, whenever the file is present. [docs/PORTABILITY.md](docs/PORTABILITY.md) records the host-dependency audit, how the audio branch merges, and what has been verified on each host.

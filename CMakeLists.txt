@@ -58,6 +58,13 @@ target_link_libraries(pyro_core PRIVATE pyro_options)
 
 # Platform ABI v1 devices and the debugger, shared by both runners.
 add_library(pyro_platform STATIC emu/platform.c emu/debug.c)
+# The audio extension (docs/AUDIO_SPEC.md) is developed on the audio branch. When its
+# sources are present it is part of the platform and gets its device test.
+set(PYRO_HAVE_AUDIO OFF)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/emu/audio.c")
+  set(PYRO_HAVE_AUDIO ON)
+  target_sources(pyro_platform PRIVATE emu/audio.c)
+endif()
 target_link_libraries(pyro_platform PUBLIC pyro_core PRIVATE pyro_options)
 
 # ---- executables ----
@@ -114,6 +121,12 @@ if(BUILD_TESTING)
   add_executable(device_test emu/device_test.c)
   target_link_libraries(device_test PRIVATE pyro_core pyro_options)
   add_test(NAME core-devices COMMAND device_test)
+
+  if(PYRO_HAVE_AUDIO)
+    add_executable(audio_test emu/audio_test.c)
+    target_link_libraries(audio_test PRIVATE pyro_platform pyro_options)
+    add_test(NAME audio-devices COMMAND audio_test)
+  endif()
 
   # Headless runs of prebuilt demo images (emu/tests/images, built from emu/demos
   # by emu/tests/make_images.py) against results recorded in emu/tests/expected.
