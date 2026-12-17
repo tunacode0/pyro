@@ -1,12 +1,13 @@
-/* DoomGeneric sound module for the Pyro audio ring. Decoding, resampling,
- * panning and mixing all run natively on Pyro-32; the host only plays the
- * finished frames. Music is a silent stub (see emu/audio/README.md). */
+/* DoomGeneric sound and music modules for the Pyro audio ring. Decoding,
+ * resampling, panning, FM music synthesis (opl_music.c) and mixing all run
+ * natively on Pyro-32; the host only plays the finished frames. */
 #include "doomtype.h"
 #include "i_sound.h"
 #include "m_misc.h"
 #include "w_wad.h"
 #include "z_zone.h"
 #include "pcm.h"
+#include "opl_music.h"
 
 #define RATE      11025          /* native rate of the shareware effects */
 #define RING      4096           /* frames, 372 ms */
@@ -29,7 +30,7 @@ typedef struct {
 static short ring[2 * RING];
 static int mix[2 * BLOCK];
 static channel_t channels[CHANNELS];
-static boolean use_prefix, running;
+static boolean use_prefix, running, music;
 void pyro_sound_pump(void);
 
 int use_libsamplerate = 0;          /* bound by m_config.c with FEATURE_SOUND */
@@ -39,12 +40,21 @@ void I_InitTimidityConfig(void) {}
 static snddevice_t devices[] = {SNDDEVICE_SB, SNDDEVICE_PAS, SNDDEVICE_GUS,
                                 SNDDEVICE_WAVEBLASTER, SNDDEVICE_SOUNDCANVAS, SNDDEVICE_AWE32};
 
+/* Effects and music share one stream, opened by whichever starts first
+ * (-nosfx and -nomusic each disable one module). */
+static boolean open_stream(void)
+{
+    if (!running) {
+        running = pcm_open(RATE, ring, RING, 0) == 0;
+        pyro_sound_pump();  /* queue silence to cover the rest of startup */
+    }
+    return running;
+}
+
 static boolean Init(boolean use_sfx_prefix)
 {
     use_prefix = use_sfx_prefix;
-    running = pcm_open(RATE, ring, RING, 0) == 0;
-    pyro_sound_pump();      /* queue silence to cover the rest of startup */
-    return running;
+    return open_stream();
 }
 
 static void Shutdown(void)
@@ -146,6 +156,8 @@ static void mix_block(unsigned n)
         if (pos >= end)
             ch->sound = NULL;
     }
+    if (music)
+        mus_render(mix, n);
     short *f = pcm_frame(0);
     for (unsigned i = 0; i < 2 * n; i++) {
         int v = mix[i];
@@ -179,18 +191,48 @@ sound_module_t DG_sound_module = {
     pyro_sound_pump, UpdateSoundParams, StartSound, StopSound, SoundIsPlaying, CacheSounds,
 };
 
-/* Music: not yet synthesised. Registering succeeds so the engine runs unchanged. */
-static boolean MusicInit(void) { return true; }
-static void MusicShutdown(void) {}
-static void SetMusicVolume(int volume) { (void)volume; }
-static void PauseMusic(void) {}
-static void ResumeMusic(void) {}
-static void *RegisterSong(void *data, int len) { (void)len; return data; }
-static void UnRegisterSong(void *handle) { (void)handle; }
-static void PlaySong(void *handle, boolean looping) { (void)handle, (void)looping; }
-static void StopSong(void) {}
-static boolean MusicIsPlaying(void) { return false; }
-static void Poll(void) {}
+/* Music: MUS lumps played by the native FM synthesiser with the IWAD's
+ * GENMIDI instruments, mixed into the same blocks as the effects. */
+typedef struct { const unsigned char *data; unsigned length; } song_t;
+
+static boolean MusicInit(void)
+{
+    int lump = W_CheckNumForName("GENMIDI");
+    if (lump < 0 || !open_stream())
+        return false;
+    music = mus_init(W_CacheLumpNum(lump, PU_STATIC), W_LumpLength(lump)) == 0;
+    return music;
+}
+
+static void MusicShutdown(void) { mus_stop(); }
+static void SetMusicVolume(int volume) { mus_volume(volume); }
+static void PauseMusic(void) { mus_pause(1); }
+static void ResumeMusic(void) { mus_pause(0); }
+
+static void *RegisterSong(void *data, int len)
+{
+    song_t *song = Z_Malloc(sizeof *song, PU_STATIC, NULL);
+    song->data = data;
+    song->length = len < 0 ? 0 : (unsigned)len;
+    return song;
+}
+
+static void UnRegisterSong(void *handle)
+{
+    if (handle)
+        Z_Free(handle);
+}
+
+static void PlaySong(void *handle, boolean looping)
+{
+    const song_t *song = handle;
+    if (music && song)
+        mus_play(song->data, song->length, looping);
+}
+
+static void StopSong(void) { mus_stop(); }
+static boolean MusicIsPlaying(void) { return mus_playing() != 0; }
+static void Poll(void) { pyro_sound_pump(); }   /* the only update hook under -nosfx */
 
 music_module_t DG_music_module = {
     devices, sizeof devices / sizeof *devices, MusicInit, MusicShutdown, SetMusicVolume,
