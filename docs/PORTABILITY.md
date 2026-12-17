@@ -49,7 +49,7 @@ Checked on 2026-12-17 by merging `origin/audio` 175b986 (dd353c9 before the e-ma
 - **SDL3 output path:** `pyro32-sdl --realtime` under SDL's `disk` audio driver, with controller support initialised, handed 75,776 frames of 44.1 kHz stereo to the device backend. The RMS was 4148, the expected tone pitch was present, and nothing failed. This proves samples reach SDL's device layer. It is not a listening test.
 - **Windows x86-64, MinGW-w64 GCC 16 cross build, `-Werror`:** every executable, including `audio_test.exe` and `pyro32-sdl.exe` with static SDL3, builds. The bundled SDL3 compiles its WASAPI and DirectSound backends; on macOS, CoreAudio. Linux CI installs the ALSA, PulseAudio and PipeWire headers for the same purpose.
 
-The merge itself is left for an explicit decision.
+The release candidate integrates these resolutions and verifies the WAV capture with an independent PCM reader. See [release notes](../RELEASE_NOTES.md).
 
 ## Verification status of this branch
 

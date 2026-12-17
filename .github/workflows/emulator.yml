@@ -8,9 +8,9 @@ name: emulator
 
 on:
   push:
-    paths: ['emu/**', 'pyro32/include/**', 'CMakeLists.txt', '.github/workflows/emulator.yml']
+    paths: ['emu/**', 'pyro32/**', 'sdk/**', 'CMakeLists.txt', '.github/workflows/emulator.yml']
   pull_request:
-    paths: ['emu/**', 'pyro32/include/**', 'CMakeLists.txt', '.github/workflows/emulator.yml']
+    paths: ['emu/**', 'pyro32/**', 'sdk/**', 'CMakeLists.txt', '.github/workflows/emulator.yml']
   workflow_dispatch:
 
 permissions:
@@ -64,6 +64,18 @@ jobs:
         id: test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: SDK integration and PCM WAV
+        id: sdk
+        env:
+          PYRO_EMU_BUILD: build
+        run: |
+          python sdk/pyro.py doctor
+          python sdk/pyro.py run sdk/examples/mixed -- --strict-uninit
+          python sdk/tests/audio_check.py
+
       - name: Summary
         if: always()
         shell: bash
@@ -72,6 +84,7 @@ jobs:
             echo "### ${{ matrix.name }}"
             echo "- Build: ${{ steps.build.outcome }}"
             echo "- Runtime tests on this host (CTest, headless; SDL3 frontend with the dummy video driver): ${{ steps.test.outcome }}"
+            echo "- SDK and PCM WAV: ${{ steps.sdk.outcome }}"
             echo "- Not covered here: real display, keyboard and audio devices; Doom engine (needs the IWAD)."
           } >> "$GITHUB_STEP_SUMMARY"
 
