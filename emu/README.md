@@ -55,7 +55,7 @@ scripts/offline.sh run python3 emu/platform_check.py
 - **Present:** both the 640×400 and 320×200 PRESENT registers end a run slice, so the frontends show the exact frame. `--frame-hash` and `--dump-frame N:FILE.png` capture it.
 - **Storage:** paths are relative to `--data-dir`. Absolute paths and `..` get EACCES. `doom1.wad` maps read-only to `--iwad`. Without `--data-dir`, writes fail with EROFS. Results use Linux errno numbers on every host. Guest buffers and strings must be initialized RAM above the 256-byte null guard.
 - **MMIO misuse** (byte stores, unmapped offsets, unterminated strings, frames outside RAM) stops the machine with a bus error that names the cause.
-- **Audio:** optional PCM ring at MMIO 0x200 ([AUDIO_SPEC](../docs/AUDIO_SPEC.md)), played through SDL3 or captured with `--audio-wav`/`--audio-hash`. Native Doom sound effects: [audio/](audio/README.md).
+- **Audio:** optional PCM ring at MMIO 0x200 ([AUDIO_SPEC](../docs/AUDIO_SPEC.md)), played through SDL3 or captured with `--audio-wav`/`--audio-hash`. Native Doom sound effects and FM music: [audio/](audio/README.md).
 - **Debugging:** crash reports show the symbolized PC, registers and LR from `image.map`. `--debug` adds a shadow call stack and stops at null-page accesses or when SP leaves 0x00e00000–0x00f00000. `--profile` lists the hottest functions. `--watch leveltime` prints a mapped data word per frame. `--console FILE` copies console output.
 - **Demos** in `demos/`, built by `platform_check.py`: hello (console), clock (timer), keys (keyboard), plasma (framebuffer, keys and timer), files (storage and WAD directory), crash (debug report).
 
