@@ -37,7 +37,7 @@ def check(archive, archive_only):
     env.update(SDL_VIDEO_DRIVER='dummy', SDL_AUDIO_DRIVER='dummy', PYRO32_NO_DIALOGS='1')
     with TemporaryDirectory(prefix='pyro package ') as tmp:
         subprocess.run(['cmake', '-E', 'tar', 'xf', str(archive)], cwd=tmp, check=True)
-        root = Path(tmp) / roots.pop()
+        root = (Path(tmp) / roots.pop()).resolve()
         env['PYRO32_HOME'] = str(Path(tmp) / 'settings')
         sdk = [sys.executable, str(root / 'sdk/pyro.py')]
 
@@ -45,9 +45,12 @@ def check(archive, archive_only):
             return subprocess.check_output([*sdk, *args], cwd=tmp, env=env, text=True)
 
         doctor = run('doctor')
+        discovered = [Path(line.removeprefix('Runner: ')) for line in doctor.splitlines()
+                      if line.startswith('Runner: ')]
         for runner in ('pyro32-run', 'pyro32-sdl'):
-            if str(root / 'bin' / (runner + suffix)) not in doctor:
-                raise ValueError(f'{archive}: doctor did not find the packaged {runner}')
+            expected = root / 'bin' / (runner + suffix)
+            if not any(found.samefile(expected) for found in discovered):
+                raise ValueError(f'{archive}: expected {expected}; doctor output was {doctor!r}')
         run('new', 'sample', '--asm')
         for options in ([], ['--sdl']):
             output = run('run', 'sample', '-o', 'sample.hex', *options, '--', '--strict-uninit')
