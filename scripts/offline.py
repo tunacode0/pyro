@@ -140,7 +140,10 @@ def main(temp, args):
                    'pyro32/full_test.py','emu/difftest.py'):
         print('Running', script, flush=True)
         run('python3',script)
-    os.environ.update(PYRO_ENGINE='build/doom.hex', PYRO_IWAD='offline/iwads/doom1.wad')
+    reference = temp/'reference.hex'
+    run('python3','pyro32/build_engine.py','-O0','-o',reference)
+    os.environ.update(PYRO_REFERENCE=str(reference),
+                      PYRO_ENGINE='build/doom.hex', PYRO_IWAD='offline/iwads/doom1.wad')
     run('python3','emu/platform_check.py')
     print('Offline build and regression suite passed')
 

@@ -364,6 +364,7 @@ MAP = {name: int(value,16) for name,value in re.findall(
 def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), defines=(), opt=0):
     p = Program()
     p.opt = opt
+    p.leaves = {}
     p.const(SP, MAP['STACK_TOP'] if full else 65536)
     p.jump('CALL', 'main')
     p.emit('HALT', 1)
@@ -420,6 +421,7 @@ def compile_units(p, sources, includes, defines=()):
     for src in sources:
         # Select an ILP32 little-endian C layout only. Clang stops at LLVM IR.
         cmd = ['clang','-target','wasm32','-ffreestanding','-ffp-contract=off','-O0','-S','-emit-llvm',
+               *(['-ftrivial-auto-var-init=zero'] if getattr(p, 'opt', 0) else []),
                *['-D'+d for d in defines], *['-I'+str(i) for i in includes], '-I'+str(HERE/'include'), str(src), '-o', '-']
         ir = subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
         # Scope local symbols per translation unit, leaving quoted data intact.

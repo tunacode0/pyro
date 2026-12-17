@@ -30,30 +30,43 @@ def measure(image, runner, realtime=False):
             raise SystemExit(r.stdout[-400:] + r.stderr[-900:])
         state = {(int(f), n): int(v) for f, n, v in
                  re.findall(r'^watch (\d+) (\w+) (\d+)$', r.stderr, re.M)}
+        # TryRunTics can present again between game ticks on a fast host.
+        # Still reject menus, transitions, rollbacks and sustained stalls.
+        stalled = 0
         for f in range(first+1, last+1):
-            if state[f, 'usergame'] != 1 or state[f, 'leveltime'] <= state[f-1, 'leveltime']:
+            delta = state[f, 'leveltime'] - state[f-1, 'leveltime']
+            stalled = 0 if delta else stalled + 1
+            if state[f, 'usergame'] != 1 or delta < 0 or stalled > (2 if realtime else 0):
                 raise SystemExit(f'{image}: no gameplay progress at frame {f}')
-        print(image, *stats, flush=True)
+        ticks = state[last, 'leveltime'] - state[first, 'leveltime']
+        seconds = float(stats[0].split()[3])
+        print(image, *stats, f'{ticks/seconds:.2f} game ticks/s', flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('images', nargs='*')
+    parser.add_argument('--compiler', action='store_true', help='measure cumulative compiler passes')
     parser.add_argument('--matrix', action='store_true', help='build and time six variants')
     parser.add_argument('--sdl', action='store_true')
     parser.add_argument('--realtime', action='store_true')
     args = parser.parse_args()
-    if bool(args.images) == args.matrix:
-        parser.error('supply either --matrix or one or more images')
+    if sum([bool(args.images), args.matrix, args.compiler]) != 1:
+        parser.error('supply --compiler, --matrix or one or more images')
     runner = 'pyro32-sdl' if args.sdl else 'pyro32-run'
-    if args.matrix:
+    if args.matrix or args.compiler:
         sys.path.insert(0, str(ROOT/'pyro32'))
         from build_engine import build, MEMORY
-        variants = [(mem, '640') for mem in MEMORY] + [('word', '320'), ('word', 'indexed')]
+        from opt import LEVELS
+        if args.compiler:
+            variants = [(f'O{i}-{name}', dict(opt=i)) for i,name in enumerate(LEVELS)]
+        else:
+            modes = [(mem, '640') for mem in MEMORY] + [('word', '320'), ('word', 'indexed')]
+            variants = [(f'{m}-{v}', dict(memory=m, video=v, opt=0)) for m,v in modes]
         with tempfile.TemporaryDirectory() as tmp:
-            for mem, video in variants:
-                path = Path(tmp)/f'{mem}-{video}.hex'
-                build(path, mem, video)
+            for name, options in variants:
+                path = Path(tmp)/f'{name}.hex'
+                build(path, **options)
                 measure(path, runner, args.realtime)
     else:
         for path in args.images:

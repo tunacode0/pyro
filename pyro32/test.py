@@ -3,7 +3,8 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 from isa import Program
-from cc import compile_c, LEVELS
+from cc import compile_c
+from opt import DEFAULT_OPT, LEVELS, hoist
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -99,6 +100,21 @@ def wide_arithmetic(compile_c):
     simulate(compile_c([src]), 0, fault=True)
 
 
+def optimizer_cases():
+    # An invariant constant can move into a spare register. The potentially
+    # faulting load through the induction variable must stay inside the loop.
+    label = ('LABEL',0,0,0,'loop')
+    load = ('LBU',3,2,0,0)
+    loop = [label, ('LI',1,0,0,4), load, ('ADD',2,2,1,0), ('BNE',2,4,0,'loop')]
+    result = hoist(loop)
+    assert result[0][0] == 'LI' and result.index(load) > result.index(label)
+    for level in range(len(LEVELS)):
+        image = compile_c([tests/'opt.c'], opt=level)
+        called = any(name == 'twice' for _,name,_,_ in image.refs.values())
+        assert called == (level < LEVELS.index('inline'))
+        simulate(image, 42)
+
+
 def c_tests(compile_c):
     for case in ('phi_align', 'volatile', 'literal'):
         simulate(compile_c([tests/(case+'.c')]), 42)
@@ -136,9 +152,8 @@ with TemporaryDirectory() as directory:
     instructions()
     tests = ROOT/'pyro32/tests'
     doom = ROOT/'external/doomgeneric/doomgeneric'
-    for level in range(len(LEVELS)):
-        simulate(compile_c([tests/'opt.c'], opt=level), 42)
-    for level in (0, len(LEVELS)-1):
+    optimizer_cases()
+    for level in (0, DEFAULT_OPT, len(LEVELS)-1):
         print('C regression level', level, flush=True)
         c_tests(partial(compile_c, opt=level))
     run(['clang', '-O2', tests/'fp_vectors.c', '-o', work/'fp_vectors'], check=True)

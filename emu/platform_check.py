@@ -80,6 +80,25 @@ def hashes(text):
     return re.findall(r'^frame \d+ ([0-9a-f]{16})$', text, re.M)
 
 
+def equivalent_save(left, right, engine, reference):
+    # Upstream saveg_write_actionf_t serializes raw guest code addresses.
+    # Accept a differing word only when both maps identify the same entry.
+    def symbols(image):
+        lines = Path(image).with_suffix('.map').read_text().splitlines()
+        return {int(addr, 16): name for kind, addr, name in map(str.split, lines) if kind == 'code'}
+
+    if len(left) != len(right):
+        return False
+    old, new = symbols(reference), symbols(engine)
+    for i in range(0, len(left), 4):
+        x, y = left[i:i+4], right[i:i+4]
+        if x != y:
+            addr = int.from_bytes(x, 'little')
+            if len(x) != 4 or addr not in old or old[addr] != new.get(int.from_bytes(y, 'little')):
+                return False
+    return True
+
+
 def main():
     built = run(['make', '-s', '-C', EMU, 'pyro32-run', 'platform_devices_test'])
     if built.returncode:
@@ -196,17 +215,17 @@ def main():
                            '40:p', '41:y', '42:r', '43:o', '44:enter', '55:f3', '57:enter']
             saves = work/'doom-play'
 
-            def replay(keys, count, folder, runner=emu, extra=()):
+            def replay(keys, count, folder, runner=emu, extra=(), image=engine):
                 return run([runner, '--virtual', '--frame-ms', '100', '--iwad', iwad,
                             '--data-dir', folder, '--max-frames', count, '--frame-hash',
                             '--max-cycles', '12000000000', *extra,
-                            *[a for k in keys for a in ('--key', k)], engine],
+                            *[a for k in keys for a in ('--key', k)], image],
                            env=dict(os.environ, SDL_VIDEO_DRIVER='dummy'), timeout=300)
 
             watches = [a for n in ('gameepisode', 'gamemap', 'usergame', 'leveltime')
                        for a in ('--watch', n)]
             title = work/'title.png'
-            r = replay(play, 80, saves, extra=['--debug', '--dump-frame', f'1:{title}', *watches])
+            r = replay(play, 80, saves, extra=['--debug', '--strict-uninit', '--dump-frame', f'1:{title}', *watches])
             frames = hashes(r.stderr)
             state = {(int(f), n): int(v) for f, n, v in
                      re.findall(r'^watch (\d+) (\w+) (\d+)$', r.stderr, re.M)}
@@ -236,6 +255,15 @@ def main():
             before, restored, later = [state.get((f, 'leveltime'), 0) for f in (57, 58, 80)]
             check('engine: F3 restores an earlier level time and play resumes',
                   before > restored > 0 and later > restored, (before, restored, later))
+            if 'PYRO_REFERENCE' in os.environ:
+                baseline = work/'reference'
+                ref = replay(play, 80, baseline, extra=watches, image=os.environ['PYRO_REFERENCE'])
+                saved = baseline/'.savegame/doomsav0.dsg'
+                check('engine: optimized frames, game state and save match -O0',
+                      ref.returncode == 0 and hashes(ref.stderr) == frames and
+                      re.findall(r'^watch .*', ref.stderr, re.M) == re.findall(r'^watch .*', r.stderr, re.M)
+                      and saved.is_file() and equivalent_save(saved.read_bytes(), data, engine,
+                                                             os.environ['PYRO_REFERENCE']), ref.stderr[-300:])
         else:
             print('skip engine gameplay: no IWAD (set PYRO_IWAD)')
 

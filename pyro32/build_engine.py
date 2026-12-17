@@ -2,7 +2,8 @@
 import argparse
 import re
 from pathlib import Path
-from cc import compile_c, HERE, MAP, LEVELS
+from cc import compile_c, HERE, MAP
+from opt import LEVELS, DEFAULT_OPT
 
 DOOM = HERE.parent/'external/doomgeneric/doomgeneric'
 
@@ -40,7 +41,7 @@ def emit_expand(p):
     e('JR', a=7)
 
 
-def compile_engine(units, memory='word', video='indexed', opt=0):
+def compile_engine(units, memory='word', video='indexed', opt=DEFAULT_OPT):
     p = compile_c([*units, HERE/'guest.c'], [DOOM], full=True, words=MEMORY[memory], defines=VIDEO[video], opt=opt)
     if video == 'indexed':
         emit_expand(p)
@@ -49,7 +50,7 @@ def compile_engine(units, memory='word', video='indexed', opt=0):
     return p
 
 
-def build(out, memory='word', video='indexed', opt=0):
+def build(out, memory='word', video='indexed', opt=DEFAULT_OPT):
     units = sources()
     p = compile_engine(units, memory, video, opt)
     p.link()
@@ -70,7 +71,7 @@ def build(out, memory='word', video='indexed', opt=0):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-o',type=Path,default=HERE.parent/'build/doom.hex')
-    parser.add_argument('-O', type=int, choices=range(len(LEVELS)), default=0)
+    parser.add_argument('-O', type=int, choices=range(len(LEVELS)), default=DEFAULT_OPT)
     parser.add_argument('--memory', choices=MEMORY, default='word')
     parser.add_argument('--video', choices=VIDEO, default='indexed')
     args = parser.parse_args()

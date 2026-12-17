@@ -15,7 +15,7 @@ Options: `--ram 16M` (default 64K, as in tb.sv), `--data FILE@ADDR` (preload RAM
 
 `difftest.py` runs each program in the emulator and in `trace_tb.sv`, which wraps the unmodified RTL with tb.sv's memories and checks. Every cycle's PC, instruction, R1–R7, bus read and strobed write must match, and so must the final status and cycle count. Programs that halt are also run on `pyro32/tb.sv`, whose result and cycle count must match.
 
-- The default run covers 448 programs and matches the RTL in every one. They include nine C tests (DoomGeneric `m_bbox.c` among them), an edge-value matrix for all 16 register ops, immediates, every load and store lane, and control flow. Each fault cause, bus error, fetch error and timeout is also covered, plus 400 random programs. A 3000-program run with seed 7 also matched.
+- The default run covers 459 programs and matches the RTL in every one. They include ten C tests at two optimization levels (DoomGeneric `m_bbox.c` among them), an edge-value matrix for all 16 register ops, immediates, every load and store lane, and control flow. Each fault cause, bus error, fetch error and timeout is also covered, plus 400 random programs. A 3000-program run with seed 7 also matched.
 - Mutation check: planted bugs in sign extension, SAR, SLT, MULH, overflow division, branch operands, link value, R0, store lanes, alignment faults and bounds were all detected.
 - `device_test.c` covers what the RTL cannot reach yet: memory-mapped devices, resumable run budgets and uninitialized-load detection.
 
@@ -61,10 +61,11 @@ scripts/offline.sh run python3 emu/platform_check.py
 ## Performance checks
 
 ```sh
+scripts/offline.sh run python3 emu/bench.py --compiler
 scripts/offline.sh run python3 emu/bench.py --matrix
 scripts/offline.sh run python3 emu/bench.py --sdl --realtime build/doom.hex
 ```
 
-The matrix builds six temporary images. Use `pyro32/build_engine.py --memory byte|copy|set|word` to select neither word routine, memcpy only, memset only or both. Video modes are `--video 640` (original), `320` (direct upstream conversion) and `indexed` (default). The last uses DoomGeneric’s CMAP256 path and a native Pyro loop that expands palette indices backwards in the framebuffer. SDL scales finished pixels.
+`--compiler` builds each cumulative Pyro optimization level on the same workload. `--matrix` retains the six original memory/video variants at `-O0`. Use `pyro32/build_engine.py --memory byte|copy|set|word` to select neither word routine, memcpy only, memset only or both. Video modes are `--video 640` (original), `320` (direct upstream conversion) and `indexed` (default). The last uses DoomGeneric’s CMAP256 path and a native Pyro loop that expands palette indices backwards in the framebuffer. SDL scales finished pixels.
 
-The fixed replay times E1M1 frames 25–44. Real-time mode uses frames 101–150 to allow for the transition. Both verify active gameplay and advancing level time. The runner reports wall FPS and guest cycles/frame with `--bench-after N --max-frames M`. See [results](../PROJECT_STATE.md).
+The fixed replay times E1M1 frames 25–44. Real-time mode uses frames 101–150 to allow for the transition. Both verify active gameplay and advancing level time. Real-time mode allows repeated presentations between ticks. Combine `--profile` and `--bench-after` to exclude warmup from profiling. The runner reports wall FPS and guest cycles/frame with `--bench-after N --max-frames M`. See [results](../PROJECT_STATE.md).

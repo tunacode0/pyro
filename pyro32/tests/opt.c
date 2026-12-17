@@ -1,5 +1,7 @@
 // Cross a call, an aliasing write, a back edge, a volatile access and a join.
 static volatile int ticks;
+unsigned twice(unsigned x) { return x * 2U; }
+
 static int bump(int *p) {
     ++ticks;
     return ++*p;
@@ -16,5 +18,11 @@ static unsigned sum(int n, int (*update)(int *)) {
 }
 int main(void) {
     // changing = 3+4+4+5, high sum = 6+7+8+9
-    return sum(4, bump) == 53 && ticks == 2 ? 42 : 1;
+    if (sum(4, bump) != 53 || ticks != 2) return 1;
+    unsigned x = 0x80000001U;
+    if (twice(x) != 2 || (x >> 31) != 1) return 2;
+    // Duplicate subexpressions with an intervening mutation.
+    unsigned a = (x + ticks) ^ (x + ticks);
+    ++x;
+    return a == 0 && twice(x) == 4 ? 42 : 3;
 }

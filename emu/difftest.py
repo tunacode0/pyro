@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'pyro32'))
 from isa import OPS, Program, encode  # noqa: E402
 from cc import compile_c  # noqa: E402
+from opt import DEFAULT_OPT  # noqa: E402
 
 M32 = 0xffffffff
 EDGES = [0, 1, 2, 3, 31, 32, 33, 0x7fffffff, 0x80000000, 0x80000001, M32, M32-1,
@@ -278,16 +279,17 @@ def main():
         print((device.stdout + device.stderr).strip())
 
         tests = ROOT/'pyro32/tests'
-        jobs = [('c_math', compile_c([tests/'math.c']), {'expect': -370010}),
-                ('c_bytes', compile_c([tests/'bytes.c']), {'expect': -47}),
-                ('c_calls', compile_c([tests/'calls.c']), {'expect': 873}),
-                ('c_box', compile_c([tests/'box.c', doom/'m_bbox.c'], [doom]), {'expect': 42}),
-                ('c_link', compile_c([tests/'link.c', tests/'link_other.c']), {'expect': 42}),
-                ('c_phi', compile_c([tests/'phi_align.c']), {'expect': 42}),
-                ('c_volatile', compile_c([tests/'volatile.c']), {'expect': 42}),
-                ('c_literal', compile_c([tests/'literal.c']), {'expect': 42}),
-                ('c_abi', compile_c([tests/'abi.c']), {'expect': 42}),
-                ('alu_matrix', alu_matrix(), {}), ('immediates', immediates(), {}),
+        cases = [
+            ('math', ['math.c'], -370010), ('bytes', ['bytes.c'], -47),
+            ('calls', ['calls.c'], 873), ('box', ['box.c', doom/'m_bbox.c'], 42),
+            ('link', ['link.c','link_other.c'], 42), ('phi', ['phi_align.c'], 42),
+            ('volatile', ['volatile.c'], 42), ('literal', ['literal.c'], 42),
+            ('abi', ['abi.c'], 42), ('opt', ['opt.c'], 42),
+        ]
+        jobs = [(f'c_{name}_O{level}', compile_c([tests/f for f in files], [doom], opt=level),
+                 {'expect': expected})
+                for name, files, expected in cases for level in (0, DEFAULT_OPT)]
+        jobs += [('alu_matrix', alu_matrix(), {}), ('immediates', immediates(), {}),
                 ('memory', memory(), {}), ('control', control(), {'expect': 2115})]
         jobs += [(k, p, {'limit': 1000}) for k, p in stop_cases().items()]
         rng = random.Random(args.seed)

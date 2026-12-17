@@ -4,7 +4,8 @@ import re
 from isa import Program
 
 LEVELS = ('none', 'address', 'branch', 'forward', 'allocate',
-          'fold', 'strength', 'peephole', 'cse')
+          'fold', 'strength', 'peephole', 'cse', 'coalesce', 'hoist', 'inline')
+DEFAULT_OPT = LEVELS.index('coalesce')
 INVERT = {'BEQ': 'BNE', 'BNE': 'BEQ'}
 STORES = {'STORE', 'SB', 'SH'}
 LOADS = {'LOAD', 'LB', 'LBU', 'LH', 'LHU'}
@@ -26,6 +27,9 @@ class Buffer(Program):
 
     def finish(self, out, fn, lines, scratch):
         code = addresses(self.words, out.globals)
+        if out.opt >= 11:
+            code = [item for ins in code for item in
+                    (out.leaves.get(ins[4], [ins]) if ins[0] == 'CALL' else [ins])]
         if out.opt >= 2:
             code = branches(code)
         if out.opt >= 3:
@@ -39,7 +43,13 @@ class Buffer(Program):
                 code = eliminate(forward(peephole(code)))
             if out.opt >= 8:
                 code = eliminate(forward(common(code)))
-            code = lower_slots(code)
+            if out.opt >= 9:
+                code = coalesce(code)
+            if out.opt >= 10:
+                code = hoist(code)
+            code = list(lower_slots(code))
+        if out.opt >= 11:
+            remember_leaf(out.leaves, fn.name, code)
         for op, d, a, b, k in code:
             # wide.shift uses local labels based on the current instruction count.
             if op in ('LABEL', 'BEQ', 'BNE', 'JMP') and k.startswith('.shift'):
@@ -332,3 +342,65 @@ def common(code):
                 available[key] = d
         result.append(ins)
     return result
+
+
+def coalesce(code):
+    """Write a result directly to its final register when the scratch dies."""
+    result = []
+    for ins, live in zip(code, liveness(code)):
+        op,d,a,_,_ = ins
+        if op == 'MOV' and d < 8 and a < 8 and a not in live and result:
+            prev,dst,x,y,k = result[-1]
+            if dst == a and prev not in CUT and prev not in STORES:
+                result[-1] = (prev,d,x,y,k)
+                continue
+        result.append(ins)
+    return result
+
+
+def hoist(code):
+    """Move pure expressions out of single-block, single-entry loops.
+    Use only spare physical registers. Never speculate a load or a divide."""
+    targets = Counter(k for op,_,_,_,k in code if op in INVERT or op == 'JMP')
+    after = liveness(code)
+    result = []
+    changed = False
+    for i, ins in enumerate(code):
+        op,_,_,_,k = ins
+        if op == 'LABEL':
+            start = i
+        if (op in INVERT and targets[k] == 1 and code[start][4] == k
+                and all(t[0] not in CUT for t in code[start+1:i])):
+            body = code[start+1:i]
+            writes = {d for op,d,_,_,_ in body if op not in STORES}
+            spare = sorted({1,2,3,4,5,7} - after[start] - writes)
+            moved, rest = [], []
+            for t in body:
+                op,d,a,b,k = t
+                if (spare and (op in FOLD or op in ('LI','LUI','ADDI','ADDR'))
+                        and d != 6 and a not in writes and b not in writes):
+                    reg = spare.pop()
+                    moved.append((op,reg,a,b,k))
+                    rest.append(('MOV',d,reg,0,0))
+                else:
+                    rest.append(t)
+            if moved:
+                changed = True
+                result[-len(body)-1:] = moved + [code[start]] + forward(rest+[ins])
+                continue
+        result.append(ins)
+    return eliminate(result) if changed else result
+
+
+def remember_leaf(leaves, name, code):
+    """Inline only previously defined, short, frameless straight-line bodies.
+    Match and discard the complete ABI wrapper. Keep the out-of-line entry."""
+    if len(code) > 16 or len(code) < 6:
+        return
+    frame = code[1][4]
+    if (code[:3] != [('LABEL',0,0,0,name), ('ADDI',6,6,0,frame), ('STORE',7,6,0,0)]
+            or code[-3:] != [('LOAD',7,6,0,0), ('ADDI',6,6,0,-frame), ('JR',0,7,0,0)]):
+        return
+    body = code[3:-3]
+    if all(op not in CUT and 6 not in (d,a,b) for op,d,a,b,_ in body):
+        leaves[name] = body
