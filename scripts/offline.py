@@ -131,11 +131,7 @@ def main(temp, args):
     if mode == 'check':
         return
     run('make','-B','-C','emu','all','platform_devices_test')
-    shutil.copyfile('program.pyro', temp/'program.pyro')
-    run('python3', ROOT/'assembler.py', cwd=temp)
-    if (temp/'program.hex').read_bytes() != (ROOT/'program.hex').read_bytes():
-        raise SystemExit('Legacy assembler output differs from program.hex')
-    run('sh','pyro32/test16.sh')
+    run('bash','archive/pyro16/scripts/check.sh')    # Pyro-16 assembler, RTL and shared modules
     for script in ('pyro32/test.py','pyro32/survey.py','pyro32/build_engine.py',
                    'pyro32/full_test.py','emu/difftest.py'):
         print('Running', script, flush=True)

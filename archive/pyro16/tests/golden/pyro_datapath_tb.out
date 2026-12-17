@@ -1,0 +1,7 @@
+=== PYRO ISLEMCI PROGRAM SIMULASYONU BASLIYOR ===
+
+[KOMUT 1] LI R1, 15 -> R1 yuklendi.
+[KOMUT 2] LI R2, 25 -> R2 yuklendi.
+[KOMUT 3] ADD R3, R1, R2 -> Sonuc (R3):    40 (Beklenen: 40)
+[KOMUT 4] SUB R4, R3, R1 -> Sonuc (R4):    25 (Beklenen: 25)
+tb/pyro_datapath_tb.sv:44: $finish called at 50 (1s)

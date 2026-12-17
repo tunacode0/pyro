@@ -1,0 +1,20 @@
+// Archival addition (2026-12-17), not part of the original Pyro-16 sources.
+// Exercises the instructions the original benches never checked: MUL, DIV,
+// AND, OR, XOR, STORE, LOAD, BNE and a negative LI, in the original syntax.
+// Expected final state (worked out by hand from the RTL, see README):
+// R1=10 R2=42 R3=42 R4=0 R5=65535 R6=7 R7=1 MEM[10]=42
+LI R1, 6
+LI R2, 7
+MUL R3, R1, R2      // 42
+DIV R4, R3, R1      // 7 (unsigned)
+AND R5, R1, R2      // 6
+OR R6, R1, R2       // 7
+XOR R7, R1, R2      // 1
+LI R1, 10           // data address 10
+STORE R3, [R1]      // MEM[10] = 42
+LOAD R2, [R1]       // R2 = MEM[10] = 42
+LI R4, -3
+loop:
+ADD R4, R4, R7      // -2, -1, 0
+BNE R4, R0, loop    // backwards PC-relative branch, taken twice
+SUB R5, R0, R7      // -1 = 65535 in 16 bits
