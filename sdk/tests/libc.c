@@ -23,7 +23,7 @@ int main(void) {
     errno = 0;
     int terminal = isatty(fd);
     printf("file %d %d %d\n", fd >= 3, terminal, errno == ENOTTY);
-    fprintf(f, "  -12 0x2a 077 42 XYZ:alpha beta\nword 99! %%");
+    fprintf(f, "  -12 0x2a 077 42 XYZ:alpha beta\nword 99! %% -1.25e+1 .5");
     if (fclose(f)) return 2;
     errno = 0;
     terminal = isatty(fd);
@@ -37,6 +37,11 @@ int main(void) {
     printf("scan %d %d %d %u %s %s %d\n",count,d,i,o,s,line,n);
     count = fscanf(f," %7[a-z] %2d%c %%",s,&d,&ch);
     printf("tail %d %s %d %c %d\n",count,s,d,ch,!!feof(f));
+    union { double d; unsigned long long u; } real;
+    union { float f; unsigned u; } single;
+    real.d = 0; single.f = 0;
+    count = fscanf(f, "%lf %f", &real.d, &single.f);
+    printf("decimal %d %x %x %x\n", count, (unsigned)(real.u >> 32), (unsigned)real.u, single.u);
     count = fscanf(f,"%d",&d);
     printf("eof %d %d\n",count==EOF,!!feof(f));
     fseek(f,0,SEEK_SET);

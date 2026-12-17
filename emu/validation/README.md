@@ -4,18 +4,19 @@ Run from the repository root with the offline cache present:
 
 ```sh
 scripts/offline.sh run make -C emu all platform_devices_test
+scripts/offline.sh run python3 pyro32/build_engine.py
 scripts/offline.sh run python3 emu/validation/validate.py quick   # about 1 min
 scripts/offline.sh run python3 emu/validation/validate.py         # everything, about 10 min
 ```
 
-Groups: `quick`, `interfaces`, `timer`, `saveload`, `levels`, `attract`, `extended`, `overread`, `ramsize`.
+Groups include `runtime` (also in quick and all), `sanitize`, `quick`, `interfaces`, `timer`, `saveload`, `levels`, `attract`, `extended`, `overread`, `ramsize`.
 
 ## Method
 
 - **Host reference.** [host_doom.c](host_doom.c) links the same DoomGeneric sources natively, with the guest's argv, CMAP256 at 320×200, the same virtual clock (`--frame-ms` per present plus sleeps), key injection and queue limit. Each engine scenario runs on Pyro and on the host.
 - **Comparison.** Game state must match on every frame: tics, RNG indices, map, player health, kills, position and angle. Frame hashes must also match, apart from at most 2% of frames.
 - **Checks on Pyro.** Every Pyro run uses `--debug`, which checks null-page accesses and the stack region and reports peak stack use. Runs count loads of never-written RAM. A final RAM dump is checked with a walk of `pyro32/heap.c`'s block list.
-- **Native differential programs.** [files.c](files.c) tests stdio over the storage MMIO. [arith.c](arith.c) runs 50,719 vectors of FixedMul, FixedDiv and 64-bit integer operations. Both are compiled with `cc.py` and with host clang, and must print identical output.
+- **Native differential programs.** [files.c](files.c) tests stdio over the storage MMIO. [arith.c](arith.c) runs 50,719 vectors of FixedMul, FixedDiv and 64-bit integer operations. Both are compiled with the SDK at O0 and O9 and with host clang, and must print identical output.
 
 ## Expected difference: sprite post overread
 

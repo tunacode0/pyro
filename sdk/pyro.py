@@ -1,7 +1,6 @@
 """Compile a C file or directory into a native Pyro-32 application."""
 import argparse
 from pathlib import Path
-import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -28,7 +27,7 @@ def build(source, level=DEFAULT_OPT, path=None, env=()):
         if env:
             entries = {}
             for pair in env:
-                key, sep, value = pair.partition('=')
+                key, sep, _ = pair.partition('=')
                 if not key or not sep or chr(0) in pair:
                     raise ValueError('Expected NAME=value')
                 entries[key] = pair

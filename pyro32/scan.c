@@ -107,6 +107,34 @@ int fscanf(FILE *f, const char *fmt, ...) {
             back(f,c);
             if (!n) break;
             if (out && spec != 'c') out[n] = 0;
+        } else if (spec == 'f' || spec == 'e' || spec == 'g' ||
+                   spec == 'F' || spec == 'E' || spec == 'G') {
+            // Decimal fields use the existing guest decimal-to-binary64 parser.
+            char text[128];
+            int n = 0, digits = 0, dot = 0, exponent = 0;
+            if (length != 0 && length != 1) { back(f,c); goto invalid; }
+            for (;;) {
+                if (c >= '0' && c <= '9') ++digits;
+                else if ((c == '-' || c == '+') &&
+                         (!n || text[n-1] == 'e' || text[n-1] == 'E')) {
+                    // Leading sign or exponent sign.
+                } else if (c == '.' && !dot && !exponent) dot = 1;
+                else if ((c == 'e' || c == 'E') && digits && !exponent) {
+                    exponent = 1;
+                    digits = 0;
+                } else break;
+                if (n == 127) { back(f,c); errno = EOVERFLOW; goto done; }
+                text[n++] = c;
+                c = --width ? take(f) : EOF;
+            }
+            back(f,c);
+            if (!digits) break;
+            if (!skip) {
+                text[n] = 0;
+                double value = atof(text);
+                if (length) *va_arg(ap,double *) = value;
+                else *va_arg(ap,float *) = (float)value;
+            }
         } else if (spec == 'd' || spec == 'i' || spec == 'u' || spec == 'o' ||
                    spec == 'x' || spec == 'X') {
             int neg = c == '-';

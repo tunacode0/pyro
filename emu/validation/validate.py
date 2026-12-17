@@ -237,12 +237,14 @@ def realtime():
 def interfaces():
     files = WORK/'files'
     shutil.rmtree(files, ignore_errors=True)
-    h, p = differential(EMU/'validation/files.c', data_dir=files)
-    check('files: stdio over storage MMIO matches host libc', h.stdout == p.stdout and p.returncode == 0,
-          [(a, b) for a, b in zip(h.stdout.splitlines(), p.stdout.splitlines()) if a != b][:5])
-    h, p = differential(EMU/'validation/arith.c')
-    check(f'arith: {len(h.stdout.splitlines())} integer vectors match host (FixedMul/Div, 64-bit ops)',
-          h.stdout == p.stdout and p.returncode == 0)
+    for opt in (0, 9):
+        h, p = differential(EMU/'validation/files.c', data_dir=files/str(opt), level=opt)
+        check(f'files O{opt}: stdio over storage MMIO matches host libc',
+              h.returncode == p.returncode == 0 and h.stdout == p.stdout and 'done 0' in p.stdout,
+              [(a,b) for a,b in zip(h.stdout.splitlines(),p.stdout.splitlines()) if a != b][:5])
+        h, p = differential(EMU/'validation/arith.c', level=opt)
+        check(f'arith O{opt}: {len(h.stdout.splitlines())} integer vectors match host (FixedMul/Div, 64-bit ops)',
+              h.stdout == p.stdout and h.returncode == p.returncode == 0 and len(h.stdout.splitlines()) == 50719)
     from build_engine import DOOM
     ir = run(['clang', '-target', 'wasm32', '-ffreestanding', '-S', '-emit-llvm', '-I', DOOM,
               '-I', EMU.parent/'pyro32/include', EMU/'validation/offsets.c', '-o', '-']).stdout
@@ -288,13 +290,14 @@ def sanitize():
 
 
 def runtime_links():
-    """Known gap (pyro32/, Codex): functions declared by the runtime headers must link."""
+    """Functions declared by the runtime headers must link."""
     inc = EMU.parent/'pyro32/include'
     names = set()
     for h in sorted(inc.rglob('*.h')):
         text = re.sub(r'/\*.*?\*/|//[^\n]*', '', h.read_text(), flags=re.S)
         names |= {m[1] for m in re.finditer(r'^[^#\n(]*?\b(\w+)\s*\([^;{]*\)\s*;', text, re.M)
                   if not m[0].lstrip().startswith('typedef')}
+    BUILD.mkdir(parents=True, exist_ok=True)
     src = BUILD/'declared.c'
     src.write_text(''.join(f'#include <{h.relative_to(inc)}>\n' for h in sorted(inc.rglob('*.h'))) +
                    'typedef void (*fn)(void);\nfn table[] = {' + ','.join(f'(fn){n}' for n in sorted(names)) +
@@ -309,14 +312,14 @@ def runtime_links():
 
 
 GROUPS = {
-    'quick': [interfaces, keyflood, saveload],
+    'quick': [runtime_links, interfaces, keyflood, saveload],
     'levels': [lambda n=n: level(n) for n in range(1, 10)],
     'saveload': [saveload], 'attract': [attract], 'extended': [extended],
     'timer': [cycle_time, realtime], 'interfaces': [interfaces, keyflood, ramsize],
     'overread': [overread], 'ramsize': [ramsize], 'sanitize': [sanitize],
-    'runtime': [runtime_links],   # known failing until the runtime defines them; not in 'all'
+    'runtime': [runtime_links],
 }
-GROUPS['all'] = (GROUPS['interfaces'] + GROUPS['timer'] + GROUPS['saveload'] + GROUPS['levels'] + [sanitize]
+GROUPS['all'] = (GROUPS['runtime'] + GROUPS['interfaces'] + GROUPS['timer'] + GROUPS['saveload'] + GROUPS['levels'] + [sanitize]
                  + [overread, attract, extended])
 
 

@@ -1,6 +1,5 @@
 """Differential tests of the SDK against the local C library and libm."""
 import math
-import os
 from pathlib import Path
 import random
 import struct
@@ -36,6 +35,8 @@ def libc():
     for level in (0, DEFAULT_OPT):
         g = guest(src,level,['SDK_TEST=A=B "test"', 'SDK_EMPTY='])
         assert g.returncode == 0 and g.stdout == h.stdout, (h.stdout, g.stdout, g.stderr)
+        limits = guest(HERE/'limits.c', level)
+        assert limits.returncode == 0, limits.stderr
     for flags in ('', '#define TEST_ASSERT', '#define TEST_ASSERT\n#define NDEBUG'):
         src = tmp/'fatal.c'
         src.write_text(flags+'\n'+(HERE/'fatal.c').read_text())

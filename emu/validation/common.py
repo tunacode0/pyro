@@ -10,6 +10,7 @@ EMU = ROOT/'emu'
 BUILD = ROOT/'build/validation'
 IWAD = Path(os.environ.get('PYRO_IWAD', ROOT/'offline/iwads/doom1.wad'))
 sys.path.insert(0, str(ROOT/'pyro32'))
+sys.path.insert(0, str(ROOT/'sdk'))
 
 
 def run(args, **kw):
@@ -119,17 +120,10 @@ def heap_walk(ram):
     return stats
 
 
-def guest_image(source, out):
+def guest_image(source, out, level=9):
     """Compile a native C test program for Pyro with the full runtime and a symbol map."""
-    from cc import compile_c
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    p = compile_c([Path(source)], full=True)
-    p.save(out)
-    names = [('code', i*4, k) for k, i in p.labels.items() if ':' not in k and not k.startswith('.')]
-    names += [('data', i, k) for k, i in p.globals.items()]
-    out.with_suffix('.map').write_text(''.join(f'{k} {a:08x} {n}\n' for k, a, n in sorted(names)))
-    return out
+    from pyro import build
+    return build(Path(source), level, Path(out))[0]
 
 
 def host_program(source, out):
@@ -141,11 +135,11 @@ def host_program(source, out):
     return out
 
 
-def differential(source, data_dir=None, max_cycles=4_000_000_000):
+def differential(source, data_dir=None, max_cycles=4_000_000_000, level=9):
     """Run one C program natively and on Pyro; return (host stdout, pyro result)."""
     name = Path(source).stem
     exe = host_program(source, BUILD/f'{name}-host')
-    img = guest_image(source, BUILD/f'{name}.hex')
+    img = guest_image(source, BUILD/f'{name}-O{level}.hex', level)
     args, cwd = [], None
     if data_dir:
         cwd, pdir = Path(data_dir)/'host', Path(data_dir)/'pyro'

@@ -5,13 +5,6 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#ifndef ENOENT    /* the Pyro runtime errno.h defines only EISDIR */
-#define ENOENT 2
-#endif
-#ifndef EEXIST
-#define EEXIST 17
-#endif
-
 static char buf[300];
 
 static void show(const char *what, long v) { printf("%s %ld\n", what, v); }

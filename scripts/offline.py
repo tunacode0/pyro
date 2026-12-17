@@ -145,6 +145,10 @@ def main(temp, args):
     os.environ.update(PYRO_REFERENCE=str(reference),
                       PYRO_ENGINE='build/doom.hex', PYRO_IWAD='offline/iwads/doom1.wad')
     run('python3','emu/platform_check.py')
+    run('python3','apps/app.py','--test')
+    run('python3','apps/probe.py')
+    run('python3','sdk/tests/check.py')
+    run('python3','emu/validation/validate.py','runtime')
     print('Offline build and regression suite passed')
 
 
