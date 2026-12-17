@@ -1,6 +1,6 @@
 # Pyro SDK readiness audit
 
-This audit covers main `9f8aa61` ("…add the native SDK with host differential tests") and the unmerged `audio` branch, read only. Codex's uncommitted work in progress on main (in `scan.c`, `sdk/`, `apps/` and validation) was not audited.
+This audit covers main `9f8aa61` ("…add the native SDK with host differential tests") and the unmerged `audio` branch, read only. Uncommitted work in progress on main at the time (in `scan.c`, `sdk/`, `apps/` and validation) was not audited.
 
 **ISA status.** The ISA is treated as provisionally frozen. Nothing below requires an ISA or RTL change: every gap is in software.
 

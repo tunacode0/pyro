@@ -87,7 +87,7 @@ For larger programs see `apps/` (records, text, heap, matrix, files) and the Doo
   - symbol scoping, `.S` preprocessing, and header constants matching the platform
   - reproducible builds, the manifest, and every CLI command
 - **`sdk/tests/examples_check.py`**: the base platform examples at -O0 and -O9, with expected output and status. The graphics frames must hash identically at both levels, and the files example must leave its data directory empty.
-- **`sdk/tests/check.py`** (owned by Codex): libc compared with the host, and math precision.
+- **`sdk/tests/check.py`** (owned by the guest runtime): libc compared with the host, and math precision.
 
 - **`sdk/tests/compiler_check.py`** compares dynamic formatting, aggregates and floating-point operations with native Clang at O0 and O9.
 - **`sdk/tests/audio_check.py PATH_TO_AUDIO_RUNNER`** checks stereo PCM at both levels against the AUD1 emulator from the audio branch.

@@ -31,7 +31,7 @@ sdk/
 docs/SDK_ABI.md         the normative ABI (new; see below)
 ```
 
-`cc.py` and the runtime sources stay where Codex keeps them. `sdk/include` either re-exports or becomes the canonical copy, whichever Codex prefers; the choice must be made once, in milestone S1.
+`cc.py` and the runtime sources stay where they are in `pyro32/`. `sdk/include` either re-exports or becomes the canonical copy, whichever the guest runtime prefers; the choice must be made once, in milestone S1.
 
 ## Toolchain flow
 
@@ -113,8 +113,8 @@ Each milestone lists its dependencies, risks and acceptance test. "Unchanged" me
 | # | Milestone | Depends on | Risks | Acceptance |
 |---|---|---|---|---|
 | S0 | **Integrate the audio branch.** Resolve 3 textual conflicts; add `audio_check` to the gate. | — | Conflicts in `run.c`/`frontend_sdl.c` exit reporting; main's in-progress work | The merged tree passes the offline suite, audio checks, SDK, apps and validation (trial done; see `AUDIO_FINAL_REPORT.md`) |
-| S1 | **ABI and layout freeze.** `SDK_ABI.md`, `sdk/include` layout, `pyro/platform.h`, manifest writer. | S0 | Ownership of headers (Codex runtime); breaking include paths for Doom | ABI tests (`pyro32/tests/abi.c`, `calls.c`) cite the document; Doom and apps build unchanged; manifest hashes match the images |
-| S2 | **Compiler gaps:** soft-float add and all predicates and conversions for `float`/`double`; `byval`/`sret`; constant pointer expressions. | S1 | Regex IR parsing breaks on new IR forms; soft-float cost; changes to Codex's compiler | Host-differential vectors per operation (extend the 50,000 float vectors to double) at O0 and O9; struct tests against host Clang; unchanged |
+| S1 | **ABI and layout freeze.** `SDK_ABI.md`, `sdk/include` layout, `pyro/platform.h`, manifest writer. | S0 | Ownership of headers (guest runtime); breaking include paths for Doom | ABI tests (`pyro32/tests/abi.c`, `calls.c`) cite the document; Doom and apps build unchanged; manifest hashes match the images |
+| S2 | **Compiler gaps:** soft-float add and all predicates and conversions for `float`/`double`; `byval`/`sret`; constant pointer expressions. | S1 | Regex IR parsing breaks on new IR forms; soft-float cost; changes to the compiler | Host-differential vectors per operation (extend the 50,000 float vectors to double) at O0 and O9; struct tests against host Clang; unchanged |
 | S3 | **`pyro-as`:** the `emu/debug.c` disassembly syntax, labels, `.text/.data/.word/.half/.byte/.ascii/.align/.global`, `li`/`la`/`call` pseudo-ops, linked into `Program`. | S1 | Diverging encodings between `isa.py` and the RTL | Round trip `disasm(asm(x)) == x` for all 34 opcodes and immediate edges; asm↔C ABI tests; assembled programs match the RTL in `difftest` |
 | S4 | **libc completion** (the 1.0 list above), `setjmp`/`longjmp` written in `pyro-as`. | S2, S3 | Math accuracy; code size | `sdk/tests/check.py` host-differential: exact results for integer and string functions; documented ULP bounds for math |
 | S5 | **Platform APIs and examples:** `pyro/*.h`, PCM helpers moved from `emu/audio/guest`, 7 examples. | S1, S0 | API churn; audio is optional on hosts | Each example runs headless with a golden frame or audio hash and via SDL with dummy drivers; the audio example is refused cleanly by a `--no-audio` host through the manifest |
@@ -125,6 +125,6 @@ Each milestone lists its dependencies, risks and acceptance test. "Unchanged" me
 
 **Cross-cutting risks:**
 1. **Clang IR fragility.** `cc.py` parses text IR, so the Clang version is part of the ABI. Pin it, and fingerprint it in the manifest.
-2. **Ownership.** S2 and S4 change Codex-owned files. Agree on who implements, and land them behind the differential tests.
+2. **Ownership.** S2 and S4 change compiler- and runtime-owned files. Agree on who implements, and land them behind the differential tests.
 3. **Soft-float speed.** It is slow, so document that integer or fixed-point code is preferred for real-time work, as Doom and the audio synthesiser do.
 4. **Doom key codes as the input ABI.** They are fixed in v1. Publishing them is cheaper than changing them.

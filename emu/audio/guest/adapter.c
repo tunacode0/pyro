@@ -1,4 +1,4 @@
-/* Guest adapter with audio: Codex's pyro32/guest.c unchanged, plus an audio
+/* Guest adapter with audio: pyro32/guest.c unchanged, plus an audio
  * refill before every present so effects and music keep playing through
  * screen wipes, which present frames without running the sound update.
  * PYRO_NOMUSIC and PYRO_NOSFX pass -nomusic or -nosfx to the engine. */

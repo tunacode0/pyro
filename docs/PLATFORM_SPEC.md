@@ -1,6 +1,6 @@
 # Pyro-32 platform ABI v1
 
-`pyro32/include/pyro_platform.h` defines the constants. The engine, runtime and `pyro32/guest.c` are already linked. Claude's host implementation supplies MMIO callbacks in the emulator. There is no host CPU translation.
+`pyro32/include/pyro_platform.h` defines the constants. The engine, runtime and `pyro32/guest.c` are already linked. The emulator's host implementation supplies the MMIO callbacks. There is no host CPU translation.
 
 ## Boot and memory
 

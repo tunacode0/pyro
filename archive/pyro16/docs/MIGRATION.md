@@ -22,7 +22,7 @@ The audit started from main at **9f8aa61** and the work is on branch `archive-py
 | `tb/register_file_tb.sv` | `archive/pyro16/tb/register_file_tb.sv` | as above | identical |
 | `tb/pyro_datapath_tb.sv` | `archive/pyro16/tb/pyro_datapath_tb.sv` | as above | identical |
 | `tb/pyro_top_tb.sv` | `archive/pyro16/tb/pyro_top_tb.sv` | as above | identical |
-| `pyro32/test16.sh` | `archive/pyro16/scripts/test16.sh` | 6722dc9 (written by Codex); runs the Pyro-16 benches only | unchanged; its `cd "$(dirname "$0")/.."` now lands in the archive, which keeps the original `rtl/` + `tb/` layout |
+| `pyro32/test16.sh` | `archive/pyro16/scripts/test16.sh` | 6722dc9 (added after the original Pyro-16 work); runs the Pyro-16 benches only | unchanged; its `cd "$(dirname "$0")/.."` now lands in the archive, which keeps the original `rtl/` + `tb/` layout |
 
 ## 2. Shared: left in place
 
@@ -31,7 +31,7 @@ The audit started from main at **9f8aa61** and the work is on branch `archive-py
 | `rtl/alu.sv` | Pyro-32 (`pyro32/pyro32.sv` with `WIDTH=32`; `pyro32/test.py`, `pyro32/full_test.py`, `emu/difftest.py`) and Pyro-16 | Stays active. Parameterized in 6722dc9 with the default `WIDTH=16`. The archive holds the 50e3200 text as `archive/pyro16/rtl/alu.sv`. `scripts/check.sh` checks that both give identical Pyro-16 behaviour. |
 | `rtl/register_file.sv` | as above | as above |
 | `.gitignore` | both | Unchanged. Its `/*_sim`, `/rtl/pyro_sim` and `/test` entries ignore old Pyro-16 simulator outputs. |
-| `scripts/offline.py` | the offline suite for both | **Compatibility fix:** five lines that ran the root `assembler.py` check and `pyro32/test16.sh` now run `archive/pyro16/scripts/check.sh` (a superset). No other change. Codex's uncommitted edit to this file still applies cleanly (checked with `patch --dry-run`). |
+| `scripts/offline.py` | the offline suite for both | **Compatibility fix:** five lines that ran the root `assembler.py` check and `pyro32/test16.sh` now run `archive/pyro16/scripts/check.sh` (a superset). No other change. An uncommitted edit to this file that existed at the time still applies cleanly (checked with `patch --dry-run`). |
 
 ## 3. Pyro-32 exclusive: not touched
 
@@ -41,7 +41,7 @@ The audit started from main at **9f8aa61** and the work is on branch `archive-py
 
 | item | decision |
 |---|---|
-| `PROJECT_STATE.md` at 50e3200 (Codex's assessment of Pyro-16 when it was imported) | The current file describes Pyro-32. The historical version is copied to `docs/PROJECT_STATE_pyro16-original.md`. It was written at import time, not by the original author. |
+| `PROJECT_STATE.md` at 50e3200 (an assessment of Pyro-16 written when it was imported) | The current file describes Pyro-32. The historical version is copied to `docs/PROJECT_STATE_pyro16-original.md`. It was written at import time, not by the original author. |
 | Ignored `dec_sim`, `rf_sim`, `pyro_sim`, `pyro_full_sim`, `test`, `rtl/pyro_sim` in the main working copy | These are compiled Icarus images from 2026-09-09. Their `:file_names` tables show they were built only from sources archived here, so no lost source is implied. They are generated, host-specific (they contain Homebrew paths), ignored, and in another worktree, so they were left alone. |
 | `.DS_Store` | Finder metadata; ignored. |
 
