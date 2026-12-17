@@ -40,13 +40,26 @@ static int guest_errno(int e)
     }
 }
 
+static void vrefuse(pyro_platform *p, const char *fmt, va_list ap)
+{
+    vsnprintf(p->error, sizeof p->error, fmt, ap);
+    p->m->device_signal = PYRO_DEVICE_REFUSE;
+}
+
 static void refuse(pyro_platform *p, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(p->error, sizeof p->error, fmt, ap);
+    vrefuse(p, fmt, ap);
     va_end(ap);
-    p->m->device_signal = PYRO_DEVICE_REFUSE;
+}
+
+void pyro_platform_refuse(pyro_platform *p, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vrefuse(p, fmt, ap);
+    va_end(ap);
 }
 
 /* ---- guest memory helpers ---- */
@@ -54,6 +67,11 @@ static void refuse(pyro_platform *p, const char *fmt, ...)
 static int guest_range(const pyro_platform *p, uint32_t addr, uint32_t n)
 {
     return addr >= PYRO_NULL_GUARD && addr <= p->m->ram_size && n <= p->m->ram_size - addr;
+}
+
+int pyro_platform_ram(const pyro_platform *p, uint32_t addr, uint32_t n)
+{
+    return guest_range(p, addr, n);
 }
 
 /* Copy a NUL-terminated guest string. 0, -EFAULT or -ENAMETOOLONG (guest numbering). */
@@ -237,6 +255,16 @@ uint32_t pyro_platform_ms(pyro_platform *p)
     return (uint32_t)(p->m->cycles / p->cycles_per_ms + p->slept_ms);
 }
 
+uint64_t pyro_platform_us(pyro_platform *p)
+{
+    if (p->host.clock_us)
+        return p->host.clock_us(p->host.ctx);
+    if (p->host.clock_ms)
+        return (uint64_t)p->host.clock_ms(p->host.ctx) * 1000;
+    uint64_t run = p->cycles_per_ms == UINT64_MAX ? 0 : p->m->cycles * 1000 / p->cycles_per_ms;
+    return run + p->slept_ms * 1000;
+}
+
 int pyro_platform_key(pyro_platform *p, int pressed, uint8_t doom_key)
 {
     if (p->key_count == PYRO_KEY_QUEUE) {
@@ -252,6 +280,8 @@ static uint32_t read_reg(pyro_machine *m, void *ctx, uint32_t off)
 {
     (void)m;
     pyro_platform *p = ctx;
+    if (p->ext && off >= p->ext_first && off < p->ext_end)
+        return p->ext_read(p->ext, off);
     switch (off) {
     case PYRO_TICKS:
         return pyro_platform_ms(p);
@@ -277,6 +307,10 @@ static void write_reg(pyro_machine *m, void *ctx, uint32_t off, uint32_t v, unsi
     if (strobes != 15) {
         refuse(p, "MMIO offset 0x%03x written with strobes %x; only 32-bit stores are allowed",
                off, strobes);
+        return;
+    }
+    if (p->ext && off >= p->ext_first && off < p->ext_end) {
+        p->ext_write(p->ext, off, v);
         return;
     }
     switch (off) {

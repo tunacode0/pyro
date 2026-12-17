@@ -3,7 +3,7 @@
 #   make test       device tests, native demos, RTL differential test
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Wpedantic
 CORE = pyro32.c pyro32.h
-PLATFORM = run.c platform.c debug.c $(CORE) platform.h debug.h frontend.h ../pyro32/include/pyro_platform.h
+PLATFORM = run.c platform.c audio.c debug.c $(CORE) platform.h audio.h audio/pyro_audio.h debug.h frontend.h ../pyro32/include/pyro_platform.h
 SDL_CACHE = $(CURDIR)/../offline/tools/sdl3
 ifneq ($(wildcard ../offline/tools/sdl3/lib/libSDL3.0.dylib),)
 SDL_CFLAGS = -I"$(SDL_CACHE)/include"
@@ -19,10 +19,10 @@ pyro32emu: main.c $(CORE)
 	$(CC) $(CFLAGS) -o $@ main.c pyro32.c
 
 pyro32-run: frontend_headless.c $(PLATFORM)
-	$(CC) $(CFLAGS) -o $@ run.c platform.c debug.c pyro32.c frontend_headless.c -lz
+	$(CC) $(CFLAGS) -o $@ run.c platform.c audio.c debug.c pyro32.c frontend_headless.c -lz
 
 pyro32-sdl: frontend_sdl.c $(PLATFORM)
-	$(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ run.c platform.c debug.c pyro32.c frontend_sdl.c $(SDL_LIBS) -lz
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ run.c platform.c audio.c debug.c pyro32.c frontend_sdl.c $(SDL_LIBS) -lz
 ifneq ($(wildcard ../offline/tools/sdl3/lib/libSDL3.0.dylib),)
 	install_name_tool -change "$$(otool -D "$(SDL_CACHE)/lib/libSDL3.0.dylib" | tail -1)" "$(SDL_CACHE)/lib/libSDL3.0.dylib" $@
 	codesign --force --sign - $@

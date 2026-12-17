@@ -28,3 +28,10 @@ void frontend_sleep(frontend *f, uint32_t ms)
     struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000};
     nanosleep(&t, NULL);
 }
+
+void frontend_audio(frontend *f, const int16_t *lr, uint32_t frames, uint32_t rate)
+{
+    (void)f, (void)lr, (void)frames, (void)rate;   /* captured by run.c only */
+}
+
+void frontend_volume(frontend *f, float gain) { (void)f, (void)gain; }

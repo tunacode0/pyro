@@ -1,5 +1,6 @@
-/* SDL3 window and keyboard. Presents the guest framebuffer as an XRGB8888
- * texture and turns key events into Doom key codes for the KEY register. */
+/* SDL3 window, keyboard and audio. Presents the guest framebuffer as an XRGB8888
+ * texture, turns key events into Doom key codes for the KEY register and plays
+ * the frames emitted by the audio device through an SDL audio stream. */
 #include "frontend.h"
 
 #include <SDL3/SDL.h>
@@ -12,6 +13,10 @@ struct frontend {
     SDL_Texture *texture;
     unsigned width;
     uint8_t down[256];          /* Doom keys currently held, released on focus loss */
+    SDL_AudioStream *audio;     /* opened on the first audio frames */
+    int audio_failed;
+    uint32_t audio_rate;
+    float gain;
 };
 
 const char frontend_name[] = "pyro32-sdl";
@@ -48,6 +53,7 @@ frontend *frontend_open(pyro_platform *p, int scale)
 {
     static frontend f;
     f.p = p;
+    f.gain = 1.0f;
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "pyro32-sdl: SDL_Init: %s\n", SDL_GetError());
         return NULL;
@@ -131,8 +137,56 @@ void frontend_sleep(frontend *f, uint32_t ms)
     SDL_Delay(ms);
 }
 
+void frontend_volume(frontend *f, float gain)
+{
+    f->gain = gain;
+    if (f->audio)
+        SDL_SetAudioStreamGain(f->audio, gain);
+}
+
+/* Queue some silence so device callbacks do not starve between emulator slices. */
+static void cushion(frontend *f, uint32_t rate)
+{
+    static const int16_t zero[2 * 256];
+    for (uint32_t n = rate / 25; n; n -= n < 256 ? n : 256)   /* 40 ms */
+        SDL_PutAudioStreamData(f->audio, zero, 4 * (int)(n < 256 ? n : 256));
+}
+
+void frontend_audio(frontend *f, const int16_t *lr, uint32_t frames, uint32_t rate)
+{
+    if (f->audio_failed)
+        return;
+    SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, (int)rate};
+    if (!f->audio) {
+        if (!SDL_InitSubSystem(SDL_INIT_AUDIO) ||
+            !(f->audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                                    NULL, NULL))) {
+            fprintf(stderr, "pyro32-sdl: no audio output: %s\n", SDL_GetError());
+            f->audio_failed = 1;
+            return;
+        }
+        SDL_SetAudioStreamGain(f->audio, f->gain);
+        f->audio_rate = rate;
+        cushion(f, rate);
+        SDL_ResumeAudioStreamDevice(f->audio);
+    } else if (rate != f->audio_rate) {
+        SDL_SetAudioStreamFormat(f->audio, &spec, NULL);
+        f->audio_rate = rate;
+    }
+    /* The device clock drifts from the host clock that paces the guest. Past
+     * 250 ms of backlog, drop it rather than let latency grow. */
+    if (SDL_GetAudioStreamQueued(f->audio) > (int)(rate * 4 / 4)) {
+        SDL_ClearAudioStream(f->audio);
+        cushion(f, rate);
+    }
+    SDL_PutAudioStreamData(f->audio, lr, (int)(4 * frames));
+}
+
 void frontend_close(frontend *f)
 {
+    if (f->audio)
+        SDL_DestroyAudioStream(f->audio);
+    f->audio = NULL;
     if (f->texture)
         SDL_DestroyTexture(f->texture);
     if (f->renderer)
