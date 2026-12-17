@@ -8,32 +8,8 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(ROOT/'pyro32'))
-from cc import compile_c
-from opt import DEFAULT_OPT, LEVELS
-
-OUT = ROOT/'build/apps'
-RUN = ROOT/'emu/pyro32-run'
-
-
-def build(folder, level):
-    sources = sorted(folder.glob('*.c'))
-    if not sources:
-        raise ValueError(f'No C files in {folder}')
-    image = compile_c(sources, [folder], full=True, opt=level)
-    path = OUT/f'O{level}'/(folder.name+'.hex')
-    save(image, path)
-    return path, len(image.words)*4, len(image.data)
-
-
-def save(image, path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(path)
-    symbols = [('code', i*4, name) for name,i in image.labels.items()
-               if ':' not in name and not name.startswith('.')]
-    symbols.extend(('data', i, name) for name,i in image.globals.items())
-    path.with_suffix('.map').write_text(''.join(
-        f'{bus} {addr:08x} {name}\n' for bus,addr,name in sorted(symbols)))
+sys.path.insert(0, str(ROOT/'sdk'))
+from pyro import DEFAULT_OPT, LEVELS, RUN, build
 
 
 def execute(command, work):

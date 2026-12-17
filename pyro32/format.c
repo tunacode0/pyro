@@ -5,7 +5,10 @@ typedef unsigned long long U64;
 typedef struct { FILE *file; char *buf; unsigned size, count; } Output;
 
 static void put(Output *o, char ch) {
-    if (o->file) fwrite(&ch, 1, 1, o->file);
+    if (o->file) {
+        if (o->count == (unsigned)-1) return;
+        if (fwrite(&ch, 1, 1, o->file) != 1) { o->count = (unsigned)-1; return; }
+    }
     else if (o->count+1 < o->size) o->buf[o->count] = ch;
     ++o->count;
 }

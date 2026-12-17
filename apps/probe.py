@@ -3,7 +3,9 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
-from app import ROOT, RUN, DEFAULT_OPT, compile_c, save
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'sdk'))
+from pyro import ROOT, RUN, DEFAULT_OPT, compile_c, save
 
 
 def exports(tmp):
@@ -21,7 +23,9 @@ def exports(tmp):
                 missing.append(name)
             else:
                 image.link()
-        print(f'{header}: {len(names)-len(missing)}/{len(names)} link, missing', *missing)
+        print(f'{header}: {len(names)-len(missing)}/{len(names)} link')
+        if missing:
+            raise RuntimeError(f'{header}: missing {missing}')
 
 
 def loader(tmp):

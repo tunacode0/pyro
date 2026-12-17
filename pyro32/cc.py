@@ -369,11 +369,19 @@ def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), de
     p.jump('CALL', 'main')
     p.emit('HALT', 1)
     compile_units(p, sources, includes, defines)
+    if 'getenv' in p.unresolved():
+        compile_units(p, [HERE/'env.c'], [])
+        if 'pyro_environment' in p.unresolved():
+            compile_units(p, [HERE/'empty_env.c'], [])
+    if p.unresolved() & {'abort','__pyro_assert_fail'}:
+        compile_units(p, [HERE/'abort.c'], [])
+    if 'fscanf' in p.unresolved():
+        compile_units(p, [HERE/'scan.c'], [])
     if p.unresolved() & {'printf','fprintf','vfprintf','snprintf','vsnprintf'}:
         compile_units(p, [HERE/'format.c'], [])
     if p.unresolved() & {'sscanf','atof'}:
         compile_units(p, [HERE/'parse.c'], [])
-    if p.unresolved() & {'fflush','fclose','fopen','fseek','ftell','fread','fwrite',
+    if p.unresolved() & {'feof','fileno','stdin','isatty','fflush','fclose','fopen','fseek','ftell','fread','fwrite',
                          'stdout','stderr','putchar','puts','remove','rename','mkdir','system'}:
         compile_units(p, [HERE/'io.c'], [])
     if 'exit' in p.unresolved():
@@ -390,6 +398,8 @@ def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), de
         if not full:
             raise ValueError('heap requires --full')
         compile_units(p, [HERE/'heap.c'], [])
+    if p.unresolved() & {'sin','atan'}:
+        compile_units(p, [HERE/'trig.c'], [])
     needed = p.unresolved()
     if needed & {'fabs','__extendsfdf2','__floatsisf','__fixsfsi','__truncdfsf2',
                  '__ltdf2','__mulsf3','__divsf3','__subsf3'}:
@@ -402,7 +412,7 @@ def compile_c(sources, includes=(), full=False, *, words=('memcpy','memset'), de
         compile_units(p, [HERE/'memory.c'], [], ['WORD_'+s.upper() for s in words])
         for symbol in words:
             emit_memory(p, symbol)
-    if needed & {'toupper','isspace','atoi','strcmp','strncmp','strcasecmp',
+    if needed & {'tolower','isprint','memcmp','toupper','isspace','atoi','strcmp','strncmp','strcasecmp',
                  'strncasecmp','strchr','strrchr','strncpy','strstr'}:
         compile_units(p, [HERE/'strings.c'], [])
     if 'abs' in needed:

@@ -71,3 +71,16 @@ char *strstr(const char *s, const char *part) {
     }
     return NULL;
 }
+
+int tolower(int c) {
+    return c >= 'A' && c <= 'Z' ? c + ('a'-'A') : c;
+}
+
+int isprint(int c) { return c >= 32 && c <= 126; }
+
+int memcmp(const void *s, const void *t, size_t n) {
+    const unsigned char *a = s, *b = t;
+    for (size_t i=0; i<n; ++i)
+        if (a[i] != b[i]) return a[i] - b[i];
+    return 0;
+}
