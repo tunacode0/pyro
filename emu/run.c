@@ -31,7 +31,10 @@ static const char usage[] =
     "  --console FILE       also copy guest console output to FILE\n"
     "  --map FILE           symbols for reports (default: image.map if present)\n"
     "  --debug              shadow call stack, stack-region and null-page checks (slower)\n"
-    "  --watch NAME         log a 32-bit data symbol at each present (repeatable)\n"
+    "  --watch NAME[+OFF][>OFF2]  log a 32-bit word at each present (repeatable); >OFF2\n"
+    "                       follows the pointer stored there and reads at +OFF2\n"
+    "  --trace-stores F:ADDR:LEN  log PCs storing into [ADDR, ADDR+LEN) while frame F renders\n"
+    "  --dump-ram FILE      write guest RAM to FILE when the run ends\n"
     "  --profile            sample the PC and print the hottest functions at exit\n"
     "  --strict-uninit      stop at the first load of never-written RAM\n"
     "  --scale N            window scale (pyro32-sdl, default 2)\n";
@@ -147,6 +150,8 @@ static int bad_usage(const char *why)
 int main(int argc, char **argv)
 {
     prog = frontend_name;
+    const char *ram_dump = NULL;
+    unsigned long long trace_frame = 0, trace_addr = 0, trace_len = 0;
     const char *image = NULL, *iwad = NULL, *data_dir = NULL, *map = NULL, *console_path = NULL;
     uint64_t max_cycles = 0, max_frames = 0, clock_mhz = 100, scale = 2, ram = PYRO_RAM_SIZE;
     uint64_t frame_ms = 0, warmup = 0, first_cycle = 0;
@@ -154,8 +159,9 @@ int main(int argc, char **argv)
     int realtime = frontend_realtime_default, hash = 0, debug = 0, profile = 0, strict = 0;
     const char *watch[16];
     uint32_t addr[16];
+    long deref[16];
     unsigned nw = 0;
-    key_event keys[256];
+    static key_event keys[8192];
     frame_dump dumps[64];
     size_t nkeys = 0, ndumps = 0;
 
@@ -172,6 +178,13 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--watch") && v) {
             if (nw == 16) return bad_usage("too many watches");
             watch[nw++] = argv[++i];
+        }
+        else if (!strcmp(o, "--dump-ram") && v) ram_dump = argv[++i];
+        else if (!strcmp(o, "--trace-stores") && v) {
+            if (sscanf(argv[++i], "%llu:%lli:%lli", &trace_frame, &trace_addr, &trace_len) != 3 ||
+                !trace_len)
+                return bad_usage("--trace-stores needs FRAME:ADDR:LEN");
+            debug = 1;
         }
         else if (!strcmp(o, "--profile")) profile = 1;
         else if (!strcmp(o, "--strict-uninit")) strict = 1;
@@ -201,7 +214,9 @@ int main(int argc, char **argv)
             char *end, *name;
             const char *spec = argv[++i];
             key_event k = {strtoull(spec, &end, 10), 2, -1};
-            if (end == spec || *end != ':' || nkeys == sizeof keys / sizeof *keys)
+            if (nkeys == sizeof keys / sizeof *keys)
+                return bad_usage("too many --key events");
+            if (end == spec || *end != ':')
                 return bad_usage("--key needs FRAME:[+|-]KEY");
             name = end + 1;
             if (*name == '+' || *name == '-')
@@ -255,11 +270,17 @@ int main(int argc, char **argv)
         return 2;
     }
     for (unsigned i = 0; i < nw; ++i) {
-        size_t j = 0;
-        while (j < dbg.ndata && strcmp(watch[i], dbg.data[j].name)) ++j;
-        if (j == dbg.ndata || dbg.data[j].addr > ram-4)
+        size_t j = 0, len = strcspn(watch[i], "+>");
+        const char *rest = watch[i] + len;
+        long off = 0;
+        deref[i] = -1;
+        if (*rest == '+') off = strtol(rest + 1, (char **)&rest, 0);
+        if (*rest == '>') deref[i] = strtol(rest + 1, (char **)&rest, 0);
+        while (j < dbg.ndata && (strncmp(watch[i], dbg.data[j].name, len) || dbg.data[j].name[len]))
+            ++j;
+        if (*rest || off < 0 || deref[i] < -1 || j == dbg.ndata || dbg.data[j].addr + (uint64_t)off > ram-4)
             return bad_usage("--watch needs a data symbol in the image map");
-        addr[i] = dbg.data[j].addr;
+        addr[i] = dbg.data[j].addr + (uint32_t)off;
     }
     if (pyro_platform_init(&p, &m, data_dir, iwad)) {
         fprintf(stderr, "%s: %s\n", prog, p.error);
@@ -297,6 +318,8 @@ int main(int argc, char **argv)
             if (max_cycles - m.cycles < budget)
                 budget = max_cycles - m.cycles;
         }
+        dbg.trace_on = trace_len && p.frames + 1 == trace_frame;
+        dbg.trace_lo = (uint32_t)trace_addr, dbg.trace_hi = (uint32_t)(trace_addr + trace_len);
         s = debug ? pyro_debug_run(&dbg, &m, budget) : pyro_run(&m, budget);
         if (profile && p.frames >= warmup)
             pyro_debug_sample(&dbg, m.pc);
@@ -309,6 +332,13 @@ int main(int argc, char **argv)
             for (unsigned i = 0; i < nw; ++i) {
                 const uint8_t *b = m.ram + addr[i];
                 uint32_t word = b[0] | b[1]<<8 | b[2]<<16 | (uint32_t)b[3]<<24;
+                if (deref[i] >= 0) {
+                    uint64_t at = (uint64_t)word + (uint64_t)deref[i];
+                    if (!word || at > ram - 4)
+                        continue;   /* null or outside RAM: no line */
+                    b = m.ram + at;
+                    word = b[0] | b[1]<<8 | b[2]<<16 | (uint32_t)b[3]<<24;
+                }
                 fprintf(stderr,"watch %llu %s %u\n",(unsigned long long)p.frames,watch[i],word);
             }
             if (hash)
@@ -387,6 +417,14 @@ int main(int argc, char **argv)
         pyro_debug_where(&dbg, 1, m.uninit_pc, where, sizeof where);
         fprintf(stderr, "pyro: warning: %llu loads used never-written RAM, first at %s\n",
                 (unsigned long long)m.uninit_reads, where);
+    }
+    if (debug && dbg.min_sp)
+        fprintf(stderr, "pyro: stack peak %u bytes (SP low %08x), call depth peak %zu\n",
+                PYRO_STACK_TOP - dbg.min_sp, dbg.min_sp, dbg.max_depth);
+    if (ram_dump) {
+        FILE *f = fopen(ram_dump, "wb");
+        if (!f || fwrite(m.ram, 1, m.ram_size, f) != m.ram_size || fclose(f))
+            fprintf(stderr, "%s: cannot write %s\n", prog, ram_dump);
     }
     if (p.keys_dropped)
         fprintf(stderr, "pyro: warning: %llu key events dropped (queue full)\n",

@@ -18,7 +18,11 @@ typedef struct {
     uint32_t *calls;            /* shadow call stack: PCs of CALL/CALLR */
     size_t depth, capacity;
     int stack_armed;            /* SP has entered the stack region */
+    uint32_t min_sp;            /* lowest SP seen inside the stack region (0: none) */
+    size_t max_depth;           /* deepest shadow call stack */
     char error[200];            /* set when a check stops the run */
+    uint32_t trace_lo, trace_hi; /* log stores into [lo, hi) while trace_on */
+    int trace_on;
 
     uint64_t *samples;          /* per code symbol, plus one for "unknown" */
     uint64_t nsamples;

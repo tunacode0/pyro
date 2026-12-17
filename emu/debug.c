@@ -118,6 +118,17 @@ static int checks_fail(pyro_debug *d, const pyro_machine *m, uint32_t in)
                      op == OP_STORE || op == OP_SB || op == OP_SH ? "store" : "load", addr);
             return 1;
         }
+        if (d->trace_on && (op == OP_STORE || op == OP_SB || op == OP_SH) &&
+            addr < d->trace_hi && addr + (op == OP_STORE ? 4 : op == OP_SH ? 2 : 1) > d->trace_lo) {
+            char where[300];
+            pyro_debug_where(d, 1, m->pc, where, sizeof where);
+            fprintf(stderr, "store %08x value %08x at %s", addr, m->r[in >> 23 & 7], where);
+            for (size_t i = d->depth, n = 0; i-- > 0 && n < 3; n++) {
+                pyro_debug_where(d, 1, d->calls[i], where, sizeof where);
+                fprintf(stderr, " < %s", where);
+            }
+            fputc('\n', stderr);
+        }
     }
     return 0;
 }
@@ -135,6 +146,8 @@ static void track_calls(pyro_debug *d, const pyro_machine *m, uint32_t pc, uint3
             d->capacity = cap;
         }
         d->calls[d->depth++] = pc;
+        if (d->depth > d->max_depth)
+            d->max_depth = d->depth;
     } else if (op == OP_JR) {
         /* A return pops to the matching call; other indirect jumps keep the stack. */
         for (size_t i = d->depth; i-- > 0;)
@@ -145,8 +158,11 @@ static void track_calls(pyro_debug *d, const pyro_machine *m, uint32_t pc, uint3
     }
     uint32_t sp = m->r[6];
     int inside = sp >= PYRO_HEAP_END && sp <= PYRO_STACK_TOP;
-    if (inside)
+    if (inside) {
         d->stack_armed = 1;
+        if (!d->min_sp || sp < d->min_sp)
+            d->min_sp = sp;
+    }
     else if (d->stack_armed)
         snprintf(d->error, sizeof d->error, "SP %08x left the stack region %08x-%08x",
                  sp, PYRO_HEAP_END, PYRO_STACK_TOP);

@@ -34,7 +34,11 @@ platform_devices_test: platform_devices_test.c platform.c platform.h ../pyro32/i
 test:
 	cd .. && python3 emu/platform_check.py && python3 emu/difftest.py
 
+# Needs the IWAD; see validation/README.md. VALIDATE=all for the full ~10 minute run.
+validate: all platform_devices_test
+	cd .. && python3 emu/validation/validate.py $(or $(VALIDATE),quick)
+
 clean:
 	rm -f pyro32emu pyro32-run pyro32-sdl platform_devices_test
 
-.PHONY: all test clean
+.PHONY: all test validate clean

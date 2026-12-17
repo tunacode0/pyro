@@ -150,7 +150,10 @@ static void test_storage(const char *root)
     wr(PYRO_PATH, put_string(0x400, "save"));
     CHECK(cmd(PYRO_MKDIR) == 0 && cmd(PYRO_MKDIR) == -17);
     CHECK(cmd(PYRO_OPEN_R) == -21);                  /* EISDIR */
-    CHECK(cmd(PYRO_REMOVE) < 0);                     /* not for directories */
+    wr(PYRO_PATH, put_string(0x400, "empty"));       /* C remove(): empty directories too */
+    CHECK(cmd(PYRO_MKDIR) == 0 && cmd(PYRO_REMOVE) == 0 && cmd(PYRO_REMOVE) == -2);
+    wr(PYRO_PATH, put_string(0x400, "."));           /* never the data directory itself */
+    CHECK(cmd(PYRO_REMOVE) < 0);
 
     wr(PYRO_PATH, put_string(0x400, "./save//x.dsg"));
     int32_t h = cmd(PYRO_OPEN_W);
@@ -158,6 +161,8 @@ static void test_storage(const char *root)
     put_string(buf, "hello");
     wr(PYRO_HANDLE, (uint32_t)h); wr(PYRO_OFFSET, 0); wr(PYRO_BUFFER, buf); wr(PYRO_COUNT, 5);
     CHECK(cmd(PYRO_WRITE) == 5 && cmd(PYRO_SIZE) == 5);
+    wr(PYRO_PATH, put_string(0x400, "save"));
+    CHECK(cmd(PYRO_REMOVE) == -39);                  /* ENOTEMPTY */
     CHECK(cmd(PYRO_READ) == -9);                     /* EBADF: write-only handle */
     CHECK(cmd(PYRO_CLOSE) == 0 && cmd(PYRO_CLOSE) == -9 && cmd(PYRO_SIZE) == -9);
 

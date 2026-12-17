@@ -219,7 +219,11 @@ static int32_t storage_command(pyro_platform *p, uint32_t cmd)
             return r;
         if (is_iwad(p, path) || (cmd == PYRO_RENAME && is_iwad(p, other)) || p->dir_fd < 0)
             return -G_EROFS;
-        r = cmd == PYRO_REMOVE ? unlinkat(p->dir_fd, path, 0)
+        /* C remove(): files and empty directories. unlink of a directory fails with
+         * EPERM on macOS and EISDIR on Linux, so test the type for a host-independent result. */
+        r = cmd == PYRO_REMOVE ? unlinkat(p->dir_fd, path,
+                                          !fstatat(p->dir_fd, path, &st, AT_SYMLINK_NOFOLLOW) &&
+                                          S_ISDIR(st.st_mode) ? AT_REMOVEDIR : 0)
           : cmd == PYRO_MKDIR  ? mkdirat(p->dir_fd, path, 0755)
                                : renameat(p->dir_fd, path, p->dir_fd, other);
         return r ? -guest_errno(errno) : 0;
