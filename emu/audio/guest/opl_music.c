@@ -4,7 +4,8 @@
  * phase per operator (top 10 bits index the wave), log-sine plus envelope
  * attenuation looked up through an exponent table, four OPL2 waveforms,
  * modulator feedback and FM or additive connection. Envelopes run in 1/256
- * octave units like the chip's and advance once per ENV_BLOCK frames. Note
+ * octave units like the chip's and advance once per ENV_BLOCK frames, as do
+ * tremolo and vibrato (the chip's shallow depths, 1 dB and 7 cents). Note
  * frequency, voice allocation and volume follow DMX's GENMIDI driver as
  * Chocolate Doom reproduces it. Tables come from gen_tables.py. */
 #include "opl_music.h"
@@ -23,7 +24,8 @@ typedef struct {
     int env, stage;                   /* level << OPL_ENV: 0 loudest, ENV_MAX silent */
     int attack, decay, release, sustain;
     int ksl, level;                   /* level: TL * 4; attenuation = env + level + ksl */
-    int wave, sustaining;
+    int wave, sustaining, am, vib;
+    unsigned fnum, block, mult;       /* for vibrato */
 } op_t;
 
 typedef struct {
@@ -50,6 +52,8 @@ static const unsigned char *score, *score_end, *pos;
 static int playing, looping, paused, wait, tick_left, music_volume = 64;
 static unsigned age;
 static int mono[ENV_BLOCK];
+static unsigned am_phase, vib_phase;  /* free-running LFOs */
+static int lfo_am, lfo_vib;           /* this block: tremolo in envelope units, vibrato step */
 
 static int u16(const unsigned char *p) { return p[0] | p[1] << 8; }
 static void channel_off(int channel, int now);
@@ -84,7 +88,10 @@ static void op_setup(op_t *o, const unsigned char *p, unsigned fnum, unsigned bl
     int rof = (int)(block << 1 | (fnum >> 9 & 1));
     if (!(p[0] & 0x10))
         rof >>= 2;
-    o->inc = ((fnum * OPL_KINC) << block) * MULTX2[p[0] & 15];
+    o->fnum = fnum, o->block = block, o->mult = MULTX2[p[0] & 15];
+    o->inc = ((fnum * OPL_KINC) << block) * o->mult;
+    o->am = p[0] & 0x80;
+    o->vib = p[0] & 0x40;
     o->attack = (int)ATTACK_COEF[rate(p[1] >> 4, rof)];
     o->decay = (int)DECAY_STEP[rate(p[1] & 15, rof)];
     o->release = (int)DECAY_STEP[rate(p[2] & 15, rof)];
@@ -411,7 +418,7 @@ static int envelope(op_t *o, int n)
         break;
     }
     o->env = env;
-    int out = (env >> OPL_ENV) + o->level + o->ksl;
+    int out = (env >> OPL_ENV) + o->level + o->ksl + (o->am ? lfo_am : 0);
     return (out > 511 ? 511 : out) << 3;
 }
 
@@ -419,9 +426,26 @@ static int envelope(op_t *o, int n)
  * (see gen_tables.py for the index layout). A macro: cc.py does not inline. */
 #define OP_OUT(wave, phase, att) EXPS[(wave)[(phase) & 1023] + (att)]
 
+/* Vibrato: the chip's 8-step pattern of fnum offsets, (fnum >> 7) / 2 deep. */
+static unsigned vib_inc(const op_t *o)
+{
+    int range = (int)(o->fnum >> 7 & 7) >> 1;
+    if (!(lfo_vib & 3))
+        range = 0;
+    else if (lfo_vib & 1)
+        range >>= 1;
+    if (lfo_vib & 4)
+        range = -range;
+    return (((o->fnum + (unsigned)range) * OPL_KINC) << o->block) * o->mult;
+}
+
 static void voice_render(voice_t *v, int n)
 {
     op_t *m = &v->op[0], *c = &v->op[1];
+    if (m->vib)
+        m->inc = vib_inc(m);
+    if (c->vib)
+        c->inc = vib_inc(c);
     int matt = envelope(m, n), catt = envelope(c, n);
     if (c->stage == OFF && (!v->additive || m->stage == OFF)) {
         v->sounding = 0;
@@ -456,6 +480,11 @@ static void synth(int *mix, unsigned n)
 {
     while (n) {
         int k = n > ENV_BLOCK ? ENV_BLOCK : (int)n, any = 0;
+        unsigned tri = am_phase >> 23;            /* triangle 0..255..0 */
+        lfo_am = (int)((tri < 256 ? tri : 511 - tri) * 7 >> 8);   /* 0..6: 1.1 dB */
+        lfo_vib = (int)(vib_phase >> 29);
+        am_phase += OPL_AM_INC * (unsigned)k;
+        vib_phase += OPL_VIB_INC * (unsigned)k;
         for (int i = 0; i < k; i++)
             mono[i] = 0;
         for (int i = 0; i < MUS_VOICES; i++)

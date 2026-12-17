@@ -6,6 +6,8 @@
 #define OPL_KINC 9235u
 #define OPL_ENV 20
 #define OPL_TICK 5160960u   /* 16.16 samples per 140 Hz MUS tick */
+#define OPL_AM_INC 1441905u
+#define OPL_VIB_INC 2364218u
 
 static const unsigned short WAVES[4096] = {
     2137, 1731, 1543, 1419, 1326, 1252, 1190, 1137, 1091, 1050, 1013, 979, 949, 920, 894, 869,
