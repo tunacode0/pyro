@@ -51,6 +51,28 @@ int host_readable(const char *path, char *err, size_t err_len);
 double host_seconds(void);
 void host_sleep_ms(uint32_t ms);
 
+/* Per-user directory of the emulator, for configuration (HOST_USER_CONFIG) or
+ * saved data (HOST_USER_DATA), written to out without a trailing separator:
+ *   $PYRO32_HOME if set (both kinds; a portable install, e.g. on a USB stick)
+ *   Windows  %APPDATA%\Pyro-32
+ *   macOS    ~/Library/Application Support/Pyro-32
+ *   others   $XDG_CONFIG_HOME/pyro-32 or ~/.config/pyro-32 (config),
+ *            $XDG_DATA_HOME/pyro-32 or ~/.local/share/pyro-32 (data)
+ * With create, the directory and its parents are created. 0, or -1 with a
+ * message in err. */
+enum { HOST_USER_CONFIG, HOST_USER_DATA };
+#ifdef _WIN32
+#define HOST_SEP "\\"
+#else
+#define HOST_SEP "/"
+#endif
+int host_user_dir(int kind, int create, char *out, size_t len, char *err, size_t err_len);
+
+/* 1 when nobody is likely to read stderr: the process was started from a
+ * file manager (on Windows, its console window closes when it exits). Fatal
+ * errors are then also shown in a dialog. */
+int host_stderr_unseen(void);
+
 /* Helpers for tests and tools: a fresh private temporary directory (path
  * written to out), and removal of an empty directory or a file. 0 or -1. */
 int host_temp_dir(const char *prefix, char *out, size_t out_len);

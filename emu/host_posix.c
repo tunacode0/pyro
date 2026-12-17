@@ -190,4 +190,55 @@ int host_exists(const char *path)
     struct stat st;
     return lstat(path, &st) == 0;
 }
+
+/* mkdir -p: create each missing prefix, then require a directory at the end. */
+static int make_dirs(char *path)
+{
+    for (char *c = path + 1; *c; c++)
+        if (*c == '/') {
+            *c = 0;
+            mkdir(path, 0755);
+            *c = '/';
+        }
+    struct stat st;
+    return (mkdir(path, 0755) && errno != EEXIST) || stat(path, &st) || !S_ISDIR(st.st_mode) ? -1 : 0;
+}
+
+int host_user_dir(int kind, int create, char *out, size_t len, char *err, size_t err_len)
+{
+    const char *own = getenv("PYRO32_HOME"), *home = getenv("HOME"), *xdg = NULL;
+    int n;
+    if (own && *own)
+        n = snprintf(out, len, "%s", own);
+#ifdef __APPLE__
+    else if (home && *home)
+        n = snprintf(out, len, "%s/Library/Application Support/Pyro-32", home);
+#else
+    else if ((xdg = getenv(kind == HOST_USER_CONFIG ? "XDG_CONFIG_HOME" : "XDG_DATA_HOME")) && *xdg == '/')
+        n = snprintf(out, len, "%s/pyro-32", xdg);
+    else if (home && *home)
+        n = snprintf(out, len, "%s/%s/pyro-32", home, kind == HOST_USER_CONFIG ? ".config" : ".local/share");
+#endif
+    else {
+        snprintf(err, err_len, "no per-user directory: HOME is not set (set PYRO32_HOME)");
+        return -1;
+    }
+    (void)xdg, (void)kind;
+    if (n < 0 || (size_t)n >= len) {
+        snprintf(err, err_len, "per-user directory path too long");
+        return -1;
+    }
+    while (n > 1 && out[n - 1] == '/')
+        out[--n] = 0;
+    if (create && make_dirs(out)) {
+        snprintf(err, err_len, "cannot create %s: %s", out, strerror(errno));
+        return -1;
+    }
+    return 0;
+}
+
+int host_stderr_unseen(void)
+{
+    return !isatty(STDERR_FILENO) && !isatty(STDIN_FILENO);
+}
 #endif

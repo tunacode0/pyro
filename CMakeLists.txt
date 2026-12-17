@@ -154,10 +154,34 @@ if(BUILD_TESTING)
             "-DSTDERR_MATCH=null page;unit0\\.depth")
   pyro_case(usage-error ${run} "--no-such-option" -DEXPECT_CODE=2 "-DSTDERR_MATCH=unknown option")
   pyro_case(missing-image ${run} "${T}/images/does-not-exist.hex" -DEXPECT_CODE=2 "-DSTDERR_MATCH=cannot load")
+  # Per-user storage: PYRO32_HOME stands in for %APPDATA%, ~/Library/... or ~/.local/share.
+  pyro_case(user-data ${run} "--user-data|data|--iwad|${T}/data/test.wad|${T}/images/files.hex"
+            "-DENV=PYRO32_HOME=@WORK@" -DEXPECT_STDOUT=${T}/expected/files.out -DEXPECT_TREE=demo
+            "-DSTDERR_MATCH=guest storage in")
+  pyro_case(user-data-name ${run} "--user-data|../escape|${T}/images/hello.hex" "-DENV=PYRO32_HOME=@WORK@"
+            -DEXPECT_CODE=2 "-DSTDERR_MATCH=needs a name")
+  # The headless runner never reads a settings file, so its runs depend on the command line only.
+  pyro_case(run-ignores-config ${run} "${T}/images/hello.hex" "-DENV=PYRO32_HOME=@WORK@"
+            -DCONFIG_FILE=@WORK@/pyro32-sdl.cfg "-DCONFIG_LINES=no-such-setting"
+            -DEXPECT_STDOUT=${T}/expected/hello.out)
   if(PYRO_HAVE_SDL)
-    # Same frames through the SDL3 frontend with SDL's offscreen video driver.
+    # Same frames through the SDL3 frontend with SDL's offscreen video driver. PYRO32_HOME
+    # keeps a developer's own pyro32-sdl.cfg out of the tests; PYRO32_NO_DIALOGS keeps
+    # error dialogs away even if a video driver is available.
+    set(sdl_env "SDL_VIDEO_DRIVER=dummy|PYRO32_NO_DIALOGS=1|PYRO32_HOME=@WORK@/home")
     pyro_case(sdl-dummy-video pyro32-sdl "--virtual|--max-frames|4|--frame-hash|--key|1:+right|${T}/images/plasma.hex"
+              "-DENV=${sdl_env}" -DEXPECT_FRAMES=${T}/expected/plasma.frames)
+    # Settings file (BOM, CRLF, comments, relative path) combined with the command line,
+    # and fullscreen with integer scaling under the dummy driver.
+    pyro_case(sdl-config pyro32-sdl "--key|1:+right" "-DENV=${sdl_env}"
+              -DCONFIG_FILE=@WORK@/home/pyro32-sdl.cfg
+              "-DCONFIG_LINES=# test settings|virtual|--max-frames 4|  frame-hash|fullscreen|integer-scale|scale 3|console  console copy.txt|image ${T}/images/plasma.hex"
+              -DEXPECT_FRAMES=${T}/expected/plasma.frames "-DEXPECT_FILE=@WORK@/home/console copy.txt")
+    pyro_case(sdl-config-error pyro32-sdl "${T}/images/plasma.hex" "-DENV=${sdl_env}"
+              -DCONFIG_FILE=@WORK@/home/pyro32-sdl.cfg "-DCONFIG_LINES=virtual|fullscreen yes"
+              -DEXPECT_CODE=2 "-DSTDERR_MATCH=pyro32-sdl.cfg line 2: this setting takes no value")
+    pyro_case(sdl-no-config pyro32-sdl "--no-config|--virtual|--max-frames|4|--frame-hash|--key|1:+right|${T}/images/plasma.hex"
+              "-DENV=${sdl_env}" -DCONFIG_FILE=@WORK@/home/pyro32-sdl.cfg "-DCONFIG_LINES=no-such-setting"
               -DEXPECT_FRAMES=${T}/expected/plasma.frames)
-    set_tests_properties(sdl-dummy-video PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
   endif()
 endif()

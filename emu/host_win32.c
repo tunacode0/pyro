@@ -353,4 +353,57 @@ int host_exists(const char *path)
 {
     return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
 }
+
+/* Create each missing prefix (failures on a drive or server prefix are expected), then
+ * require a directory at the end. */
+static int make_dirs(char *path)
+{
+    for (char *c = path + 1; *c; c++)
+        if ((*c == '\\' || *c == '/') && c[-1] != ':' && c[-1] != '\\') {
+            char keep = *c;
+            *c = 0;
+            CreateDirectoryA(path, NULL);
+            *c = keep;
+        }
+    CreateDirectoryA(path, NULL);
+    DWORD a = GetFileAttributesA(path);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) ? 0 : -1;
+}
+
+int host_user_dir(int kind, int create, char *out, size_t len, char *err, size_t err_len)
+{
+    const char *own = getenv("PYRO32_HOME"), *appdata = getenv("APPDATA");
+    int n;
+    (void)kind;
+    if (own && *own)
+        n = snprintf(out, len, "%s", own);
+    else if (appdata && *appdata)
+        n = snprintf(out, len, "%s\\Pyro-32", appdata);
+    else {
+        snprintf(err, err_len, "no per-user directory: APPDATA is not set (set PYRO32_HOME)");
+        return -1;
+    }
+    if (n < 0 || (size_t)n >= len) {
+        snprintf(err, err_len, "per-user directory path too long");
+        return -1;
+    }
+    while (n > 3 && (out[n - 1] == '\\' || out[n - 1] == '/'))
+        out[--n] = 0;
+    if (create && make_dirs(out)) {
+        snprintf(err, err_len, "cannot create %s (Windows error %lu)", out, (unsigned long)GetLastError());
+        return -1;
+    }
+    return 0;
+}
+
+int host_stderr_unseen(void)
+{
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD ids[2];
+    if (!h || h == INVALID_HANDLE_VALUE)
+        return 1;                                   /* no console at all */
+    if (GetFileType(h) != FILE_TYPE_CHAR)
+        return 0;                                   /* redirected: something collects it */
+    return GetConsoleProcessList(ids, 2) == 1;      /* our own console, closed at exit */
+}
 #endif

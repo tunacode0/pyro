@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYRO32_NO_DIALOGS: 1      # error dialogs would block a headless runner
+
 jobs:
   native:
     name: ${{ matrix.name }}

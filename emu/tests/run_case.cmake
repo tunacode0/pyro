@@ -2,7 +2,11 @@
 # Python), used by CTest on Windows, Linux and macOS. Invoked as
 #   cmake -DEXE=... -DARGS="a|b|@WORK@/x" -DWORK=dir [checks] -P run_case.cmake
 # ARGS separates arguments with '|'; @WORK@ expands to WORK, a scratch
-# directory that is emptied first. Checks (all optional):
+# directory that is emptied first. Setup (optional):
+#   ENV            '|'-separated NAME=VALUE pairs for the run (@WORK@ expands)
+#   CONFIG_FILE    a settings file to write first, from CONFIG_LINES ('|'-separated),
+#                  saved as Windows Notepad does: UTF-8 byte order mark, CRLF line ends
+# Checks (all optional):
 #   EXPECT_CODE    exit status (default 0)
 #   EXPECT_STDOUT  file whose bytes stdout must equal exactly
 #   STDOUT_MATCH   regular expression stdout must match
@@ -20,7 +24,22 @@ file(MAKE_DIRECTORY "${WORK}")
 
 string(REPLACE "@WORK@" "${WORK}" args "${ARGS}")
 string(REPLACE "|" ";" args "${args}")
-execute_process(COMMAND "${EXE}" ${args}
+set(env "")
+if(ENV)
+  string(REPLACE "@WORK@" "${WORK}" env "${ENV}")
+  string(REPLACE "|" ";" env "${env}")
+  set(env "${CMAKE_COMMAND};-E;env;${env}")
+endif()
+if(CONFIG_FILE)
+  string(REPLACE "@WORK@" "${WORK}" config "${CONFIG_FILE}")
+  string(ASCII 239 187 191 bom)
+  string(ASCII 13 cr)
+  string(REPLACE "|" "${cr}\n" lines "${CONFIG_LINES}")
+  get_filename_component(config_dir "${config}" DIRECTORY)
+  file(MAKE_DIRECTORY "${config_dir}")
+  file(WRITE "${config}" "${bom}${lines}${cr}\n")
+endif()
+execute_process(COMMAND ${env} "${EXE}" ${args}
                 OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE code)
 
 set(problems "")
