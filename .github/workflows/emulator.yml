@@ -1,0 +1,101 @@
+# Native builds and headless runtime tests of the Pyro-32 emulator.
+# "Build" proves the code compiles and links on that host; "Runtime tests"
+# runs the CTest suite (device tests and recorded headless runs, plus the
+# SDL3 frontend under SDL's dummy video driver) on that host. The macOS-only
+# full regression (RTL comparison, Doom engine) needs the offline cache and
+# is not part of this workflow.
+name: emulator
+
+on:
+  push:
+    paths: ['emu/**', 'pyro32/include/**', 'CMakeLists.txt', '.github/workflows/emulator.yml']
+  pull_request:
+    paths: ['emu/**', 'pyro32/include/**', 'CMakeLists.txt', '.github/workflows/emulator.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64 (MSVC)
+            os: windows-latest
+            configure: -A x64
+          - name: Linux x64 (GCC)
+            os: ubuntu-latest
+            configure: -G Ninja -DCMAKE_C_COMPILER=gcc
+          - name: Linux x64 (Clang)
+            os: ubuntu-latest
+            configure: -G Ninja -DCMAKE_C_COMPILER=clang
+          - name: macOS arm64 (Apple Clang)
+            os: macos-latest
+            configure: -G Ninja
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev \
+            libgl-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Configure
+        run: cmake -S . -B build ${{ matrix.configure }} -DCMAKE_BUILD_TYPE=Release -DPYRO_FETCH_SDL3=ON -DPYRO_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        id: build
+        run: cmake --build build --config Release --parallel
+
+      - name: Runtime tests (headless)
+        id: test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### ${{ matrix.name }}"
+            echo "- Build: ${{ steps.build.outcome }}"
+            echo "- Runtime tests on this host (CTest, headless; SDL3 frontend with the dummy video driver): ${{ steps.test.outcome }}"
+            echo "- Not covered here: real display, keyboard and audio devices; Doom engine (needs the IWAD)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pyro-emulator-${{ runner.os }}-${{ strategy.job-index }}
+          path: |
+            build/pyro32*
+            build/Release/pyro32*
+            build/Release/*.dll
+          if-no-files-found: ignore
+
+  mingw:
+    name: Windows x64 (MSYS2 UCRT64 GCC)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPYRO_FETCH_SDL3=ON -DPYRO_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Runtime tests (headless)
+        run: ctest --test-dir build --output-on-failure
