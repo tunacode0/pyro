@@ -266,9 +266,9 @@ def sanitize():
     out.mkdir(parents=True, exist_ok=True)
     flags = ['-std=c11', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
     builds = [run(['clang', *flags, '-o', out/'run', *[EMU/f for f in ('run.c', 'platform.c', 'debug.c',
-                   'pyro32.c', 'frontend_headless.c')], '-lz']),
+                   'pyro32.c', 'frontend_headless.c', 'host_posix.c')]]),
               run(['clang', *flags, '-o', out/'devices', *[EMU/f for f in ('platform_devices_test.c',
-                   'platform.c', 'pyro32.c')]])]
+                   'platform.c', 'pyro32.c', 'host_posix.c')]])]
     if not check('sanitize: emulator builds with ASan and UBSan', not any(b.returncode for b in builds),
                  ''.join(b.stderr for b in builds)[-500:]):
         return

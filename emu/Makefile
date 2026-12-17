@@ -19,7 +19,7 @@ endif
 all: pyro32emu pyro32-run pyro32-sdl
 
 pyro32emu: main.c $(CORE)
-	$(CC) $(CFLAGS) -o $@ main.c pyro32.c $(HOST)
+	$(CC) $(CFLAGS) -o $@ main.c pyro32.c
 
 pyro32-run: frontend_headless.c $(PLATFORM)
 	$(CC) $(CFLAGS) -o $@ run.c platform.c debug.c pyro32.c frontend_headless.c $(HOST)
