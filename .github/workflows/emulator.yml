@@ -47,8 +47,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev \
-            libgl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+            libxi-dev libxss-dev libxtst-dev libxfixes-dev libxrender-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev \
+            libgl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja

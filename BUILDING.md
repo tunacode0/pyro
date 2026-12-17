@@ -37,7 +37,7 @@ CMake uses an installed SDL3 package when it finds one. If it doesn't, it prints
 | any host, no SDL3 package | — | `cmake -S . -B build -DPYRO_FETCH_SDL3=ON` |
 
 - **SDL3 in a non-standard location:** pass `-DSDL3_DIR=<prefix>/lib/cmake/SDL3` or add the prefix to `CMAKE_PREFIX_PATH`.
-- **`-DPYRO_FETCH_SDL3=ON`:** downloads the pinned SDL3 3.4.14 release tarball (SHA-256 checked) and links it statically, so `pyro32-sdl` needs no SDL3 DLL or shared library. On Linux this needs the X11 or Wayland and audio development headers. On Debian or Ubuntu that is `libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev`.
+- **`-DPYRO_FETCH_SDL3=ON`:** downloads the pinned SDL3 3.4.14 release tarball (SHA-256 checked) and links it statically, so `pyro32-sdl` needs no SDL3 DLL or shared library. On Linux this needs the X11 or Wayland and audio development headers. On Debian or Ubuntu that is `libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev libxrender-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev`.
 - **Windows with a shared SDL3** (vcpkg): `SDL3.dll` is copied next to `pyro32-sdl.exe` automatically.
 
 Other options:
