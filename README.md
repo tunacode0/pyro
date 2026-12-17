@@ -2,7 +2,7 @@
 
 Pyro is a family of custom processors with their own instruction set, toolchain and emulator. It is complete enough to run the shareware release of Doom.
 
-**Pyro was created by Tuna Büyükpınar, who owns and maintains the project.** Parts were implemented with AI coding assistants (Claude Code and OpenAI Codex) under Tuna Büyükpınar's direction; [CREDITS.md](CREDITS.md) describes who did what.
+**Pyro was created by Tuna Büyükpınar, who owns and maintains the project.** 
 
 ## What is here
 
