@@ -141,7 +141,15 @@ int pyro_load_hex(pyro_machine *m, const char *path, int into_ram, uint32_t base
 
 /* ---- data bus ---- */
 
-/* addr is word aligned. Returns 0 if nothing answers (testbench "bad data address"). */
+/* addr is word aligned. Returns 0 if nothing answers (testbench "bad data address")
+ * or a device refuses, 2 if a device asks to stop, else 1. */
+static int device_result(pyro_machine *m)
+{
+    int signal = m->device_signal;
+    m->device_signal = PYRO_DEVICE_OK;
+    return signal == PYRO_DEVICE_REFUSE ? 0 : signal == PYRO_DEVICE_STOP ? 2 : 1;
+}
+
 static int bus_read(pyro_machine *m, uint32_t addr, uint32_t *word)
 {
     if (addr < m->ram_size) {
@@ -153,7 +161,7 @@ static int bus_read(pyro_machine *m, uint32_t addr, uint32_t *word)
     if (!d || !d->read)
         return 0;
     *word = d->read(m, d->ctx, addr - d->base);
-    return 1;
+    return device_result(m);
 }
 
 static int bus_write(pyro_machine *m, uint32_t addr, uint32_t wdata, unsigned wstrb)
@@ -170,7 +178,7 @@ static int bus_write(pyro_machine *m, uint32_t addr, uint32_t wdata, unsigned ws
     if (!d || !d->write)
         return 0;
     d->write(m, d->ctx, addr - d->base, wdata, wstrb);
-    return 1;
+    return device_result(m);
 }
 
 /* ---- one clock cycle ---- */
@@ -278,14 +286,17 @@ pyro_status pyro_step(pyro_machine *m)
         return stop(m, PYRO_HALTED, "HALT %08x", d, 0);
     }
 
+    int bus = 1;
     if (reading) {
         uint32_t word;
-        if (!bus_read(m, word_addr, &word)) {
+        if (!(bus = bus_read(m, word_addr, &word))) {
             m->bad_addr = addr;
             return stop(m, PYRO_BUS_ERROR, "BUSERR %08x", addr, 0);
         }
-        unsigned n = op == OP_LOAD ? 4 : op == OP_LH || op == OP_LHU ? 2 : 1;
-        if (addr < m->ram_size && memchr(m->ram_init + addr, 0, n)) {
+        /* ram_init bytes are 0 or 1; accesses are aligned to their size. */
+        const uint8_t *init = addr < m->ram_size ? m->ram_init + addr : NULL;
+        if (init && !(op == OP_LOAD ? init[0] & init[1] & init[2] & init[3]
+                      : op == OP_LH || op == OP_LHU ? init[0] & init[1] : init[0])) {
             if (m->strict_uninit) {
                 m->bad_addr = addr;
                 return stop(m, PYRO_UNINIT, "UNINIT %08x", addr, 0);
@@ -301,7 +312,7 @@ pyro_status pyro_step(pyro_machine *m)
         case OP_LH:   value = (uint32_t)(int32_t)(int16_t)part; break;
         default:      value = part & 0xffff; break;
         }
-    } else if (wstrb && !bus_write(m, word_addr, wdata, wstrb)) {
+    } else if (wstrb && !(bus = bus_write(m, word_addr, wdata, wstrb))) {
         m->bad_addr = addr;
         return stop(m, PYRO_BUS_ERROR, "BUSERR %08x", addr, 0);
     }
@@ -310,7 +321,7 @@ pyro_status pyro_step(pyro_machine *m)
         m->r[dest] = value;
     m->pc = next;
     m->cycles++;
-    return PYRO_RUNNING;
+    return bus == 2 ? PYRO_STOPPED : PYRO_RUNNING;
 }
 
 pyro_status pyro_run(pyro_machine *m, uint64_t budget)
