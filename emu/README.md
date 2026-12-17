@@ -2,6 +2,8 @@
 
 A C model of `pyro32/pyro32.sv`, inside the same machine as `pyro32/tb.sv`. It runs native hex images from `pyro32/cc.py` or `isa.Program.save`. One `pyro_step()` is one RTL clock cycle. The ISA and CPU RTL are unchanged.
 
+Native builds for Windows, Linux and macOS use CMake; see [BUILDING.md](../BUILDING.md). The Makefile below remains for the Unix scripts that call it.
+
 ```sh
 make -C emu pyro32emu
 python3 pyro32/cc.py pyro32/tests/calls.c -o /tmp/calls.hex

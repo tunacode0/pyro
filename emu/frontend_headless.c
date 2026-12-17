@@ -1,19 +1,18 @@
 /* No window and no host input: frames go to --dump-frame/--frame-hash and
  * keys come from --key scripts. */
-#define _DEFAULT_SOURCE
 #include "frontend.h"
-
-#include <time.h>
+#include "host.h"
 
 struct frontend { int unused; };
 
 const char frontend_name[] = "pyro32-run";
 const int frontend_realtime_default = 0;
+const char *const frontend_config = NULL;   /* runs depend on the command line only */
 
-frontend *frontend_open(pyro_platform *p, int scale)
+frontend *frontend_open(pyro_platform *p, const frontend_options *o)
 {
     static frontend f;
-    (void)p, (void)scale;
+    (void)p, (void)o;
     return &f;
 }
 
@@ -21,10 +20,10 @@ void frontend_present(frontend *f, const uint8_t *xrgb) { (void)f, (void)xrgb; }
 void frontend_title(frontend *f, const char *title) { (void)f, (void)title; }
 int frontend_poll(frontend *f) { (void)f; return 1; }
 void frontend_close(frontend *f) { (void)f; }
+void frontend_alert(frontend *f, const char *message) { (void)f, (void)message; }
 
 void frontend_sleep(frontend *f, uint32_t ms)
 {
     (void)f;
-    struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000};
-    nanosleep(&t, NULL);
+    host_sleep_ms(ms);
 }

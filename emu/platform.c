@@ -1,44 +1,10 @@
 /* Pyro-32 platform ABI v1 peripherals: console, timer, keyboard queue,
  * framebuffer present, window title and synchronous file storage. */
-#define _DEFAULT_SOURCE
 #include "platform.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/stat.h>
-#include <time.h>
-#include <unistd.h>
-
-/* Guest errno numbers (POSIX/Linux values, independent of the host OS). */
-enum {
-    G_EPERM = 1, G_ENOENT = 2, G_EIO = 5, G_EBADF = 9, G_ENOMEM = 12, G_EACCES = 13,
-    G_EFAULT = 14, G_EBUSY = 16, G_EEXIST = 17, G_EXDEV = 18, G_ENOTDIR = 20,
-    G_EISDIR = 21, G_EINVAL = 22, G_ENFILE = 23, G_EMFILE = 24, G_EFBIG = 27,
-    G_ENOSPC = 28, G_EROFS = 30, G_ENAMETOOLONG = 36, G_ENOSYS = 38,
-    G_ENOTEMPTY = 39, G_ELOOP = 40, G_EOVERFLOW = 75,
-};
-
-static int guest_errno(int e)
-{
-    switch (e) {
-    case EPERM: return G_EPERM;         case ENOENT: return G_ENOENT;
-    case EBADF: return G_EBADF;         case ENOMEM: return G_ENOMEM;
-    case EACCES: return G_EACCES;       case EFAULT: return G_EFAULT;
-    case EBUSY: return G_EBUSY;         case EEXIST: return G_EEXIST;
-    case EXDEV: return G_EXDEV;         case ENOTDIR: return G_ENOTDIR;
-    case EISDIR: return G_EISDIR;       case EINVAL: return G_EINVAL;
-    case ENFILE: return G_ENFILE;       case EMFILE: return G_EMFILE;
-    case EFBIG: return G_EFBIG;         case ENOSPC: return G_ENOSPC;
-    case EROFS: return G_EROFS;         case ENAMETOOLONG: return G_ENAMETOOLONG;
-    case ENOTEMPTY: return G_ENOTEMPTY; case ELOOP: return G_ELOOP;
-    case EOVERFLOW: return G_EOVERFLOW;
-    default: return G_EIO;
-    }
-}
 
 static void refuse(pyro_platform *p, const char *fmt, ...)
 {
@@ -111,55 +77,45 @@ static int is_iwad(const pyro_platform *p, const char *path)
     return p->iwad && !strcmp(path, "doom1.wad");
 }
 
-static int new_handle(pyro_platform *p, int fd)
+static int new_handle(pyro_platform *p, host_file *f)
 {
     for (int i = 0; i < PYRO_HANDLES; i++)
-        if (p->fds[i] < 0) {
-            p->fds[i] = fd;
+        if (!p->files[i]) {
+            p->files[i] = f;
             return i + 1;
         }
-    close(fd);
+    host_close(f);
     return -G_EMFILE;
 }
 
-static int handle_fd(const pyro_platform *p)
+static host_file *handle_file(const pyro_platform *p)
 {
-    return p->handle >= 1 && p->handle <= PYRO_HANDLES ? p->fds[p->handle - 1] : -1;
+    return p->handle >= 1 && p->handle <= PYRO_HANDLES ? p->files[p->handle - 1] : NULL;
 }
 
 static int32_t storage_open(pyro_platform *p, int writing)
 {
     char path[PYRO_PATH_LIMIT];
-    int r = guest_path(p, p->path, path), fd;
+    host_file *f = NULL;
+    int r = guest_path(p, p->path, path);
     if (r)
         return r;
     if (is_iwad(p, path)) {
         if (writing)
             return -G_EROFS;
-        fd = open(p->iwad, O_RDONLY | O_CLOEXEC);
-    } else if (p->dir_fd < 0) {
+        r = host_open_path(p->iwad, &f);
+    } else if (!p->dir) {
         return writing ? -G_EROFS : -G_ENOENT;
-    } else if (writing) {
-        fd = openat(p->dir_fd, path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
     } else {
-        fd = openat(p->dir_fd, path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        r = host_open_in(p->dir, path, writing, &f);
     }
-    if (fd < 0)
-        return -guest_errno(errno);
-    struct stat st;
-    int e = fstat(fd, &st) ? guest_errno(errno)
-          : S_ISDIR(st.st_mode) ? G_EISDIR : !S_ISREG(st.st_mode) ? G_EACCES : 0;
-    if (e) {
-        close(fd);
-        return -e;
-    }
-    return new_handle(p, fd);
+    return r ? r : new_handle(p, f);
 }
 
 static int32_t storage_transfer(pyro_platform *p, int writing)
 {
-    int fd = handle_fd(p);
-    if (fd < 0)
+    host_file *f = handle_file(p);
+    if (!f)
         return -G_EBADF;
     if (p->offset > INT32_MAX || p->count > INT32_MAX)
         return -G_EINVAL;
@@ -174,42 +130,32 @@ static int32_t storage_transfer(pyro_platform *p, int writing)
     if (!guest_range(p, p->buffer, count))
         return -G_EFAULT;
     uint8_t *buf = p->m->ram + p->buffer;
-    uint32_t done = 0;
-    while (done < count) {
-        ssize_t n = writing ? pwrite(fd, buf + done, count - done, (off_t)p->offset + done)
-                            : pread(fd, buf + done, count - done, (off_t)p->offset + done);
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n < 0 && !done)
-            return -guest_errno(errno);
-        if (n <= 0)
-            break;
-        done += (uint32_t)n;
-    }
-    if (!writing)
-        memset(p->m->ram_init + p->buffer, 1, done);
-    return (int32_t)done;
+    int32_t done = writing ? host_pwrite(f, buf, count, p->offset)
+                           : host_pread(f, buf, count, p->offset);
+    if (!writing && done > 0)
+        memset(p->m->ram_init + p->buffer, 1, (size_t)done);
+    return done;
 }
 
 static int32_t storage_command(pyro_platform *p, uint32_t cmd)
 {
     char path[PYRO_PATH_LIMIT], other[PYRO_PATH_LIMIT];
-    int r, fd;
-    struct stat st;
+    host_file *f;
+    int64_t size;
+    int r;
     switch (cmd) {
     case PYRO_OPEN_R: return storage_open(p, 0);
     case PYRO_OPEN_W: return storage_open(p, 1);
     case PYRO_CLOSE:
-        if ((fd = handle_fd(p)) < 0)
+        if (!(f = handle_file(p)))
             return -G_EBADF;
-        p->fds[p->handle - 1] = -1;
-        return close(fd) ? -guest_errno(errno) : 0;
+        p->files[p->handle - 1] = NULL;
+        return host_close(f);
     case PYRO_SIZE:
-        if ((fd = handle_fd(p)) < 0)
+        if (!(f = handle_file(p)))
             return -G_EBADF;
-        if (fstat(fd, &st))
-            return -guest_errno(errno);
-        return st.st_size > INT32_MAX ? -G_EOVERFLOW : (int32_t)st.st_size;
+        size = host_size(f);
+        return size > INT32_MAX ? -G_EOVERFLOW : (int32_t)size;
     case PYRO_READ:  return storage_transfer(p, 0);
     case PYRO_WRITE: return storage_transfer(p, 1);
     case PYRO_REMOVE: case PYRO_MKDIR: case PYRO_RENAME:
@@ -217,16 +163,11 @@ static int32_t storage_command(pyro_platform *p, uint32_t cmd)
             return r;
         if (cmd == PYRO_RENAME && (r = guest_path(p, p->buffer, other)))
             return r;
-        if (is_iwad(p, path) || (cmd == PYRO_RENAME && is_iwad(p, other)) || p->dir_fd < 0)
+        if (is_iwad(p, path) || (cmd == PYRO_RENAME && is_iwad(p, other)) || !p->dir)
             return -G_EROFS;
-        /* C remove(): files and empty directories. unlink of a directory fails with
-         * EPERM on macOS and EISDIR on Linux, so test the type for a host-independent result. */
-        r = cmd == PYRO_REMOVE ? unlinkat(p->dir_fd, path,
-                                          !fstatat(p->dir_fd, path, &st, AT_SYMLINK_NOFOLLOW) &&
-                                          S_ISDIR(st.st_mode) ? AT_REMOVEDIR : 0)
-          : cmd == PYRO_MKDIR  ? mkdirat(p->dir_fd, path, 0755)
-                               : renameat(p->dir_fd, path, p->dir_fd, other);
-        return r ? -guest_errno(errno) : 0;
+        return cmd == PYRO_REMOVE ? host_remove_in(p->dir, path)
+             : cmd == PYRO_MKDIR  ? host_mkdir_in(p->dir, path)
+                                  : host_rename_in(p->dir, path, other);
     default:
         return -G_ENOSYS;
     }
@@ -296,8 +237,7 @@ static void write_reg(pyro_machine *m, void *ctx, uint32_t off, uint32_t v, unsi
         } else if (p->host.sleep) {
             p->host.sleep(p->host.ctx, v);
         } else {
-            struct timespec t = {v / 1000, (long)(v % 1000) * 1000000};
-            nanosleep(&t, NULL);
+            host_sleep_ms(v);
         }
         return;
     case PYRO_PRESENT:
@@ -319,7 +259,7 @@ static void write_reg(pyro_machine *m, void *ctx, uint32_t off, uint32_t v, unsi
             refuse(p, "TITLE at %08x is not a NUL-terminated string in RAM", v);
             return;
         }
-        snprintf(p->title, sizeof p->title, "%s", title);
+        snprintf(p->title, sizeof p->title, "%.*s", (int)sizeof p->title - 1, title);
         p->titles++;
         return;
     }
@@ -339,27 +279,18 @@ int pyro_platform_init(pyro_platform *p, pyro_machine *m, const char *data_dir, 
     memset(p, 0, sizeof *p);
     p->m = m;
     p->cycles_per_ms = 100000; /* nominal 100 MHz */
-    p->dir_fd = -1;
-    for (int i = 0; i < PYRO_HANDLES; i++)
-        p->fds[i] = -1;
     if (iwad) {
-        if (access(iwad, R_OK)) {
-            snprintf(p->error, sizeof p->error, "cannot read IWAD %s: %s", iwad, strerror(errno));
+        char why[200];
+        if (!host_readable(iwad, why, sizeof why)) {
+            snprintf(p->error, sizeof p->error, "cannot read IWAD %s: %s", iwad, why);
             return -1;
         }
-        p->iwad = strdup(iwad);
+        size_t n = strlen(iwad) + 1;
+        if ((p->iwad = malloc(n)))
+            memcpy(p->iwad, iwad, n);
     }
-    if (data_dir) {
-        if (mkdir(data_dir, 0755) && errno != EEXIST) {
-            snprintf(p->error, sizeof p->error, "cannot create %s: %s", data_dir, strerror(errno));
-            return -1;
-        }
-        p->dir_fd = open(data_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        if (p->dir_fd < 0) {
-            snprintf(p->error, sizeof p->error, "cannot open %s: %s", data_dir, strerror(errno));
-            return -1;
-        }
-    }
+    if (data_dir && !(p->dir = host_dir_open(data_dir, p->error, sizeof p->error)))
+        return -1;
     pyro_device d = {"platform", PYRO_MMIO, 4096, p, read_reg, write_reg};
     if (pyro_map(m, &d)) {
         snprintf(p->error, sizeof p->error, "MMIO window overlaps RAM or another device");
@@ -371,16 +302,26 @@ int pyro_platform_init(pyro_platform *p, pyro_machine *m, const char *data_dir, 
 void pyro_platform_close(pyro_platform *p)
 {
     for (int i = 0; i < PYRO_HANDLES; i++)
-        if (p->fds[i] >= 0)
-            close(p->fds[i]);
-    if (p->dir_fd >= 0)
-        close(p->dir_fd);
+        if (p->files[i]) {
+            host_close(p->files[i]);
+            p->files[i] = NULL;
+        }
+    host_dir_close(p->dir);
+    p->dir = NULL;
     free(p->iwad);
     p->iwad = NULL;
-    p->dir_fd = -1;
 }
 
 /* ---- Doom key names (doomkeys.h codes) ---- */
+
+static int same_name(const char *a, const char *b)     /* ASCII, case-insensitive */
+{
+    for (;; a++, b++) {
+        int x = *a >= 'A' && *a <= 'Z' ? *a + 32 : *a, y = *b >= 'A' && *b <= 'Z' ? *b + 32 : *b;
+        if (x != y || !x)
+            return x != y;
+    }
+}
 
 int pyro_doom_key(const char *name)
 {
@@ -395,7 +336,7 @@ int pyro_doom_key(const char *name)
         {"capslock", 0x80 + 0x3a},
     };
     for (size_t i = 0; i < sizeof names / sizeof *names; i++)
-        if (!strcasecmp(name, names[i].name))
+        if (!same_name(name, names[i].name))
             return names[i].code;
     if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
         int n = atoi(name + 1);

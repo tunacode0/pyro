@@ -5,6 +5,10 @@
 
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 static const char usage[] =
     "usage: pyro32emu [options] image.hex\n"
@@ -39,6 +43,11 @@ int main(int argc, char **argv)
     unsigned long long ram = 65536, max_cycles = 0, expect = 0;
     const char *image = NULL, *trace = NULL, *data[16];
     int full = 0, ndata = 0, strict = 0, have_expect = 0;
+#ifdef _WIN32
+    /* Byte-exact console output and traces, as on the other hosts. pyro32emu stays
+     * main.c + pyro32.c only, which scripts such as pyro32/full_test.py rely on. */
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
 
     for (int i = 1; i < argc; i++) {
         const char *o = argv[i];
@@ -111,7 +120,7 @@ int main(int argc, char **argv)
     }
     if (full) m.ram_size = PYRO_RAM_SIZE;
     if (trace) {
-        m.trace = strcmp(trace, "-") ? fopen(trace, "w") : stdout;
+        m.trace = strcmp(trace, "-") ? fopen(trace, "wb") : stdout;
         if (!m.trace) {
             fprintf(stderr, "pyro32emu: cannot write %s\n", trace);
             return 2;

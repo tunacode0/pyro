@@ -5,6 +5,7 @@
 #define PYRO_PLATFORM_HOST_H
 
 #include "pyro32.h"
+#include "host.h"
 #include "../pyro32/include/pyro_platform.h"
 
 #define PYRO_FB_WIDTH   640
@@ -20,7 +21,7 @@ typedef struct {
     void *ctx;
     void (*console)(void *ctx, uint8_t byte);   /* NULL: write to stdout */
     uint32_t (*clock_ms)(void *ctx);            /* NULL: deterministic virtual time */
-    void (*sleep)(void *ctx, uint32_t ms);      /* real-time sleep; NULL: nanosleep */
+    void (*sleep)(void *ctx, uint32_t ms);      /* real-time sleep; NULL: host_sleep_ms */
 } pyro_host;
 
 typedef struct {
@@ -41,9 +42,9 @@ typedef struct {
     char title[256];
     uint64_t titles;          /* TITLE writes so far */
 
-    int dir_fd;               /* data directory, -1: no writable storage */
+    host_dir *dir;            /* data directory, NULL: no writable storage */
     char *iwad;               /* host file exposed read-only as doom1.wad */
-    int fds[PYRO_HANDLES];
+    host_file *files[PYRO_HANDLES];
     uint32_t path, handle, offset, buffer, count;
     int32_t result;
 

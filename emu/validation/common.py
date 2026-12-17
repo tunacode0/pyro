@@ -21,7 +21,7 @@ def host_doom():
     """Build the host-native reference (same defines as the default engine image)."""
     from build_engine import sources, DOOM
     out = BUILD/'host_doom'
-    srcs = [*sources(), EMU/'validation/host_doom.c', EMU/'platform.c', EMU/'pyro32.c']
+    srcs = [*sources(), EMU/'validation/host_doom.c', EMU/'platform.c', EMU/'host_posix.c', EMU/'pyro32.c']
     if not out.exists() or any(s.stat().st_mtime > out.stat().st_mtime for s in srcs):
         BUILD.mkdir(parents=True, exist_ok=True)
         r = run(['clang', '-O1', '-fwrapv', '-fno-strict-aliasing', '-w', '-DCMAP256',
