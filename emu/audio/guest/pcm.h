@@ -5,7 +5,7 @@
 #include <pyro_platform.h>
 #include "../pyro_audio.h"
 
-/* Configure and start: stereo s16 ring of `frames` frames at `ring`.
+/* Configure and start: stereo s16 ring of `frames` (a power of two) frames at `ring`.
  * Returns -1 when the host has no audio device (ID mismatch). The first
  * `prefill` frames already in the ring are queued before RUN. */
 int pcm_open(unsigned rate, short *ring, unsigned frames, unsigned prefill);

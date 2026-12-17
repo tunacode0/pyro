@@ -114,8 +114,9 @@ static void audio_write(void *ctx, uint32_t off, uint32_t v)
             else
                 a->buf = v;
         } else {
-            if (!v || v > PYRO_AUDIO_FRAMES_MAX)
-                pyro_platform_refuse(p, "audio FRAMES %u outside 1-%u", v, PYRO_AUDIO_FRAMES_MAX);
+            if (!v || v > PYRO_AUDIO_FRAMES_MAX || (v & (v - 1)))
+                pyro_platform_refuse(p, "audio FRAMES %u is not a power of two up to %u", v,
+                                     PYRO_AUDIO_FRAMES_MAX);
             else
                 a->frames = v;
         }

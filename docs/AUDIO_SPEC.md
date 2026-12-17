@@ -12,7 +12,7 @@ Offsets are relative to the MMIO base 0xf0000000. All accesses are aligned 32-bi
 | 0x204 | CTRL | RW | Bit 0 RUN. Bit 1 RESET, write-only, valid only while stopped: zero WRITE, READ, UNDERRUN and TIME. |
 | 0x208 | RATE | RW | Frames per second, 4000–48000. Default 11025. |
 | 0x20c | BUF | RW | Ring address in RAM, 4-byte aligned, at or above 0x100 |
-| 0x210 | FRAMES | RW | Ring capacity in frames, 1–65536 |
+| 0x210 | FRAMES | RW | Ring capacity in frames, a power of two from 1 to 65536, so slots stay consistent when the 32-bit counters wrap |
 | 0x214 | WRITE | RW | Free-running count of frames the guest has produced. 0 ≤ WRITE − READ ≤ FRAMES, modulo 2³². |
 | 0x218 | READ | R | Free-running count of frames played |
 | 0x21c | VOLUME | RW | Output gain 0–256, where 256 is unity. Default 256. |

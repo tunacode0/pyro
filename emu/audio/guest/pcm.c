@@ -23,8 +23,9 @@ int pcm_open(unsigned rate, short *buf, unsigned frames, unsigned prefill)
 unsigned pcm_queued(void) { return written - pyro_read(PYRO_AUDIO_READ); }
 unsigned pcm_space(void) { return capacity - pcm_queued(); }
 
-short *pcm_frame(unsigned n) { return ring + 2 * ((written + n) % capacity); }
-unsigned pcm_contiguous(void) { return capacity - written % capacity; }
+/* FRAMES is a power of two (docs/AUDIO_SPEC.md), so a mask replaces the modulo. */
+short *pcm_frame(unsigned n) { return ring + 2 * ((written + n) & (capacity - 1)); }
+unsigned pcm_contiguous(void) { return capacity - (written & (capacity - 1)); }
 
 void pcm_commit(unsigned n)
 {
